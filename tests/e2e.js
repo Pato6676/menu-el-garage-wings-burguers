@@ -34,7 +34,13 @@ function firebaseMock(state) {
     const body = req.postData() ? JSON.parse(req.postData()) : null;
     let out = null;
     if (parts.length === 1) {
-      if (m === 'GET') out = Object.keys(db).length ? db : null;
+      if (m === 'GET') {
+        const q = new URL(req.url()).searchParams;
+        if (!q.get('orderBy')) state.full = (state.full || 0) + 1; // descarga completa (no debe pasar)
+        const ini = q.has('startAt') ? Number(q.get('startAt')) : -Infinity, fin = q.has('endAt') ? Number(q.get('endAt')) : Infinity;
+        const r = {}; Object.keys(db).forEach(k => { const v = db[k]; if (!q.get('orderBy') || (v && typeof v.ts === 'number' && v.ts >= ini && v.ts <= fin)) r[k] = v; });
+        out = Object.keys(r).length ? r : null;
+      }
       else if (m === 'PATCH') { Object.keys(body).forEach(k => { const [id, f] = k.split('/'); if (f) db[id][f] = body[k]; else db[id] = body[k]; }); out = body; }
     } else {
       const id = parts[1];
@@ -339,6 +345,7 @@ async function run(browser, name, ctxOpts, base) {
   ok(await page.evaluate(() => window.__xss === undefined), 'sin XSS');
   const gets0 = fb.log.length; await page.waitForTimeout(5600);
   ok(fb.log.length === gets0, 'deja de consultar Firebase al cerrar el panel');
+  ok(!fb.full && fb.log.some(l => l === 'GET ' + NODO), 'el panel solo descarga pedidos recientes (nunca toda la base de datos)');
 
   // sin conexión con Firebase: respaldo local + WhatsApp, y se sube después
   const segGuardada = fb.db._seguridad; delete fb.db._seguridad;

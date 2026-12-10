@@ -17,13 +17,13 @@
   P.enabled = !!BASE;
   P.url = function (path) { return BASE + '/' + NODO + (path ? '/' + path : '') + '.json'; };
 
-  function request(method, path, body) {
+  function request(method, path, body, query) {
     if (!BASE) return Promise.reject(new Error('Sin base de datos configurada'));
     const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const timer = ctrl ? setTimeout(function () { ctrl.abort(); }, TIMEOUT) : null;
     const opts = { method: method, cache: 'no-store', signal: ctrl ? ctrl.signal : undefined };
     if (body !== undefined) opts.body = JSON.stringify(body); // sin Content-Type: petición simple, sin preflight
-    return fetch(P.url(path), opts).then(function (res) {
+    return fetch(P.url(path) + (query ? '?' + query : ''), opts).then(function (res) {
       if (timer) clearTimeout(timer);
       if (!res.ok) { const e = new Error('Firebase respondió ' + res.status); e.status = res.status; throw e; }
       return res.json();
@@ -103,9 +103,17 @@
   };
 
   /* ---------------- panel del dueño ---------------- */
-  /** Lista de pedidos (más recientes primero). Usa la última copia si no hay red. */
-  P.list = function () {
-    return request('GET', '').then(function (data) {
+  /** Lista de pedidos (más recientes primero). Usa la última copia si no hay red.
+      Solo descarga el rango pedido (por la hora del pedido, «ts») para no gastar la cuota de Firebase:
+      opts.desde / opts.hasta en milisegundos; opts.guardar = guardar copia para usar sin red. */
+  P.sortList = function (list) {
+    return list.sort(function (a, b) { return (b.num || 0) - (a.num || 0) || (b.ts || 0) - (a.ts || 0); });
+  };
+  P.list = function (opts) {
+    opts = opts || {};
+    const q = ['orderBy=' + encodeURIComponent('"ts"'), 'startAt=' + Math.floor(Number(opts.desde) || 0)];
+    if (opts.hasta) q.push('endAt=' + Math.ceil(Number(opts.hasta)));
+    return request('GET', '', undefined, q.join('&')).then(function (data) {
       const list = [];
       Object.keys(data || {}).forEach(function (k) {
         const o = data[k];
@@ -113,8 +121,8 @@
         o.id = k;
         list.push(o);
       });
-      list.sort(function (a, b) { return (b.num || 0) - (a.num || 0) || (b.ts || 0) - (a.ts || 0); });
-      U.storage.set('pedidosCache', { at: Date.now(), list: list.slice(0, 200) });
+      P.sortList(list);
+      if (opts.guardar) U.storage.set('pedidosCache', { at: Date.now(), list: list.slice(0, 200) });
       return { list: list, offline: false, at: Date.now() };
     }, function () {
       const c = U.storage.get('pedidosCache', null);

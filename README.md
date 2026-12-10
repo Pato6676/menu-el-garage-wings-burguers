@@ -53,7 +53,9 @@ Los grupos `unica` / `multiple` suman un costo **extra** (ej. `Carne extra: 25`)
 5. **Sin internet:** el pedido se guarda en el teléfono (folio provisional `L-xxxx`), se manda por WhatsApp y se
    sube solo a Firebase cuando vuelve la conexión.
 
-**Panel del dueño → Pedidos:** contador de pendientes, consulta cada 5 s mientras el panel está abierto,
+**Panel del dueño → Pedidos:** contador de pendientes, consulta cada 5 s mientras el panel está abierto
+(solo los pedidos de los últimos 10 min; cada minuto, la lista de las últimas 20 h; el corte pide solo el día elegido,
+así la descarga no crece con el historial y se cuida la cuota gratuita de Firebase),
 sonido suave e indicador «En vivo» al entrar un pedido, botones Pendiente / En preparación / Entregado,
 filtros Pendientes / Entregados / Cancelados / Todos y «Archivar entregados y cancelados» (los oculta del panel;
 siguen en la base de datos y cuentan en el corte). Cada pedido activo tiene «Cancelar pedido» (con motivo opcional):

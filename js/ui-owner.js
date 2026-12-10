@@ -105,7 +105,10 @@
   /* Pestaña Pedidos (en vivo)                                           */
   /* ------------------------------------------------------------------ */
   const POLL_MS = 5000;
-  const live = { list: [], filter: 'pendientes', timer: null, tick: null, seen: null, offline: false, at: 0, loaded: false, loading: false, view: null, badge: null, sig: '', fresh: {}, audio: null };
+  /* Para cuidar la cuota gratuita de Firebase: cada 5 s solo se piden los pedidos recientes (últimos 10 min);
+     cada minuto se recarga la lista completa de las últimas 20 horas (cambios hechos desde otro celular). */
+  const VENTANA_MS = 20 * 3600 * 1000, RECIENTES_MS = 10 * 60 * 1000, COMPLETA_CADA = 12;
+  const live = { list: [], filter: 'pendientes', timer: null, tick: null, seen: null, offline: false, at: 0, loaded: false, loading: false, n: 0, maxTs: 0, view: null, badge: null, sig: '', fresh: {}, audio: null };
   const P = MD.pedidos;
 
   function startLive() {
@@ -119,19 +122,29 @@
     if (live.timer) clearInterval(live.timer);
     if (live.tick) clearInterval(live.tick);
     live.timer = live.tick = null;
-    live.view = null; live.seen = null; live.loaded = false; live.sig = '';
+    live.view = null; live.seen = null; live.loaded = false; live.sig = ''; live.n = 0; live.maxTs = 0;
   }
 
   function pollOrders() {
     if (live.loading) return;
     live.loading = true;
     P.flush();
-    P.list().then(function (res) {
+    const full = !live.loaded || live.offline || live.n % COMPLETA_CADA === 0;
+    live.n++;
+    const desde = full ? Date.now() - VENTANA_MS : (live.maxTs || Date.now()) - RECIENTES_MS;
+    P.list({ desde: desde, guardar: full }).then(function (res) {
       live.loading = false;
       if (!panel) return;
       live.offline = res.offline;
       if (!res.offline) live.at = res.at; else if (!live.at) live.at = res.at;
-      const list = res.list;
+      let list = res.list;
+      if (!full && !res.offline) {
+        const byId = {};
+        live.list.forEach(function (o) { byId[o.id] = o; });
+        list.forEach(function (o) { byId[o.id] = o; });
+        list = P.sortList(Object.keys(byId).map(function (k) { return byId[k]; }));
+      }
+      list.forEach(function (o) { if ((o.ts || 0) > live.maxTs) live.maxTs = o.ts; });
       if (live.seen === null) {
         live.seen = {};
         list.forEach(function (o) { live.seen[o.id] = true; });
@@ -381,10 +394,12 @@
       btn.disabled = true;
       U.clear(out);
       out.appendChild(h('p', { class: 'muted', text: 'Calculando…' }));
-      P.list().then(function (res) {
+      const dia = date.value || today;
+      const inicio = Date.parse(dia + 'T00:00:00-06:00'); // Monterrey (UTC-6)
+      P.list({ desde: inicio - 3600000, hasta: inicio + 25 * 3600000 }).then(function (res) {
         btn.disabled = false;
         U.clear(out);
-        const c = calcCorte(res.list, date.value || today);
+        const c = calcCorte(res.list, dia);
         if (res.offline) out.appendChild(h('p', { class: 'notice notice--warn', text: 'Sin conexión: el corte usa la última copia guardada en este dispositivo.' }));
         out.appendChild(corteView(c));
       });
