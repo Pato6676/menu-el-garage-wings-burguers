@@ -22,8 +22,8 @@ const PEDIDOS_CLOUD_URL = "https://el-garage-pedidos-default-rtdb.firebaseio.com
 const PEDIDOS_NODO = "pedidos_el_garage";
 
 // Número que recibe los pedidos que requieren WhatsApp (domicilio / transferencia).
-// Número real del cliente: 528130746700.
-const WHATSAPP_NEGOCIO = "528111859557"; // Número temporal de pruebas - cambiar por el del cliente antes de entregar
+// WhatsApp del dueño de El Garage (52 + 10 dígitos).
+const WHATSAPP_NEGOCIO = "528130746700";
 
 window.CONFIG_SERVICIO = {
   activo: SERVICIO_ACTIVO,

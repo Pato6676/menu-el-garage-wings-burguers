@@ -6,8 +6,7 @@ Elaborado por **Vldz Estudio** a partir de la plantilla `menu-qr-pedidos`.
 - **Enlace del menú:** https://pato6676.github.io/menu-el-garage-wings-burguers/
 - **Pedidos en vivo:** Firebase Realtime Database `el-garage-pedidos` → nodo `pedidos_el_garage`
   (`config-servicio.js` → `PEDIDOS_CLOUD_URL` / `PEDIDOS_NODO`). El dueño los ve en **Acceso dueño → Pedidos**.
-- **WhatsApp del negocio (PRUEBAS):** `81 1185 9557` — `config-servicio.js` → `WHATSAPP_NEGOCIO`.
-  Antes de entregar, cámbialo por el del negocio (`528130746700`).
+- **WhatsApp del negocio:** `81 3074 6700` — `config-servicio.js` → `WHATSAPP_NEGOCIO`.
 - **Horario:** martes a domingo, 7:00 pm – 11:30 pm (lunes cerrado)
 - **Entrega:** recoger en local o envío a domicilio (el costo de envío se confirma por WhatsApp)
 - **Pago:** efectivo o transferencia (los datos se comparten por WhatsApp)

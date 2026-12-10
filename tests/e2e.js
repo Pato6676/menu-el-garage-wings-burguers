@@ -155,7 +155,7 @@ async function run(browser, name, ctxOpts, base) {
   ok(o1 && o1.items.some(it => it.opciones.some(g => g.items.join().includes('Mango Habanero')) && it.notas.includes('extra crujientes')), 'Firebase guarda salsas y notas por platillo');
   ok(await page.locator('.done__alert').isVisible(), 'aviso claro: confirmar por WhatsApp (ubicación)');
   const wa = await page.evaluate(() => window.__wa);
-  ok(wa.length === 1 && /^https:\/\/wa\.me\/528111859557\?text=/.test(wa[0]), 'domicilio abre WhatsApp del negocio (528111859557)');
+  ok(wa.length === 1 && /^https:\/\/wa\.me\/528130746700\?text=/.test(wa[0]), 'domicilio abre WhatsApp del negocio (528130746700)');
   const msg = decodeURIComponent(wa[0].split('text=')[1]);
   console.log('--- mensaje ---\n' + msg + '\n---------------');
   ok(msg.includes('#001') && msg.includes('Juan Pérez') && msg.includes('8112345678') && msg.includes('2 × Super Wings (9 piezas)') && msg.includes('Mango Habanero') && msg.includes('Carne extra') && msg.includes('TOTAL') && msg.includes('Envío a domicilio') && msg.includes('Efectivo') && msg.includes('ubicación'), 'resumen completo con folio');
@@ -184,7 +184,7 @@ async function run(browser, name, ctxOpts, base) {
   ok(await page.locator('.done__folio').innerText() === '#002', 'folio consecutivo #002');
   ok(await page.locator('.done__msg').innerText() === 'Tu pedido ya entró a cocina. No necesitas enviar mensaje, pasa a recogerlo en el tiempo indicado', 'mensaje «Tu pedido ya entró a cocina…»');
   ok((await page.evaluate(() => window.__wa)).length === 1, 'no se abre WhatsApp automáticamente');
-  ok(/^https:\/\/wa\.me\/528111859557\?text=/.test(await page.locator('.btn--secondary-wa').getAttribute('href')), 'botón secundario opcional de WhatsApp');
+  ok(/^https:\/\/wa\.me\/528130746700\?text=/.test(await page.locator('.btn--secondary-wa').getAttribute('href')), 'botón secundario opcional de WhatsApp');
   ok(orders(fb).length === 2 && orders(fb)[1].entrega === 'recoger' && orders(fb)[1].cliente.telefono === '', 'segundo pedido en Firebase sin teléfono (sin error de validación)');
   await page.waitForTimeout(450);
   await page.screenshot({ path: path.join(OUT, name + '-3c-folio-cocina.png') });

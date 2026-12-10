@@ -4,7 +4,7 @@
      siguiente visita y nunca se mezclan versiones. Sin conexión se usa la copia guardada.
    - Imágenes: "stale-while-revalidate".
    - Sube VERSION cuando cambies archivos del código para forzar la actualización completa. */
-const VERSION = 'garage-v8';
+const VERSION = 'garage-v9';
 const CACHE = 'menudirecto-' + VERSION;
 const SHELL = [
   './', 'index.html', 'config-servicio.js', 'config-menu.js', 'manifest.json', 'css/styles.css',
