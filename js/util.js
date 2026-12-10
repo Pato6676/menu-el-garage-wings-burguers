@@ -1,0 +1,237 @@
+/* MenuDirecto QR · util.js — utilidades seguras (DOM sin innerHTML, formato, almacenamiento) */
+(function () {
+  'use strict';
+  const MD = (window.MD = window.MD || {});
+  const U = (MD.util = {});
+
+  function append(el, child) {
+    if (child == null || child === false || child === true) return;
+    if (Array.isArray(child)) { child.forEach(function (c) { append(el, c); }); return; }
+    if (child instanceof Node) { el.appendChild(child); return; }
+    el.appendChild(document.createTextNode(String(child))); // siempre texto, nunca HTML
+  }
+
+  /** Crea un elemento. Los textos se insertan como texto plano (anti-XSS). */
+  U.h = function h(tag, props) {
+    const el = document.createElement(tag);
+    if (props) {
+      Object.keys(props).forEach(function (k) {
+        const v = props[k];
+        if (v == null || v === false) return;
+        if (k === 'class') el.className = v;
+        else if (k === 'text') el.textContent = v;
+        else if (k === 'dataset') Object.assign(el.dataset, v);
+        else if (k.length > 2 && k.slice(0, 2) === 'on' && typeof v === 'function') el.addEventListener(k.slice(2).toLowerCase(), v);
+        else if (k === 'value' || k === 'checked' || k === 'disabled' || k === 'selected') el[k] = v;
+        else el.setAttribute(k, v === true ? '' : String(v));
+      });
+    }
+    for (let i = 2; i < arguments.length; i++) append(el, arguments[i]);
+    return el;
+  };
+
+  U.svgEl = function (tag, attrs) {
+    const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    if (attrs) Object.keys(attrs).forEach(function (k) { el.setAttribute(k, String(attrs[k])); });
+    return el;
+  };
+
+  U.clear = function (el) { while (el.firstChild) el.removeChild(el.firstChild); return el; };
+
+  /** Solo permite URLs http(s) o rutas relativas. Devuelve '' si no es segura. */
+  U.safeUrl = function (u) {
+    if (typeof u !== 'string') return '';
+    u = u.trim();
+    if (!u || u.length > 600) return '';
+    try {
+      const parsed = new URL(u, location.href);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+      return u;
+    } catch (e) { return ''; }
+  };
+
+  U.norm = function (s) {
+    return String(s == null ? '' : s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+  };
+
+  U.slug = function (s) {
+    return U.norm(s).replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'item';
+  };
+
+  U.uid = function (prefix) {
+    return (prefix || 'id') + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  };
+
+  U.num = function (v, def) {
+    const n = typeof v === 'number' ? v : parseFloat(String(v).replace(',', '.'));
+    return isFinite(n) ? n : (def === undefined ? 0 : def);
+  };
+
+  U.debounce = function (fn, ms) {
+    let t;
+    return function () { const a = arguments, c = this; clearTimeout(t); t = setTimeout(function () { fn.apply(c, a); }, ms); };
+  };
+
+  U.isHexColor = function (c) { return typeof c === 'string' && /^#[0-9a-fA-F]{6}$/.test(c.trim()); };
+
+  U.luminance = function (hex) {
+    const n = parseInt(hex.slice(1), 16);
+    const f = function (v) { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+    return 0.2126 * f((n >> 16) & 255) + 0.7152 * f((n >> 8) & 255) + 0.0722 * f(n & 255);
+  };
+
+  // ---- Moneda ----
+  let moneyFmt = null, moneyFmt0 = null;
+  U.setCurrency = function (code, locale) {
+    try {
+      moneyFmt = new Intl.NumberFormat(locale, { style: 'currency', currency: code, minimumFractionDigits: 2 });
+      moneyFmt0 = new Intl.NumberFormat(locale, { style: 'currency', currency: code, minimumFractionDigits: 0, maximumFractionDigits: 0 });
+    } catch (e) {
+      moneyFmt = moneyFmt0 = null;
+    }
+  };
+  U.money = function (n) {
+    n = Math.round(U.num(n) * 100) / 100;
+    const whole = Math.abs(n - Math.round(n)) < 0.005;
+    if (moneyFmt) return (whole ? moneyFmt0 : moneyFmt).format(n);
+    return '$' + (whole ? String(Math.round(n)) : n.toFixed(2));
+  };
+
+  // ---- localStorage seguro ----
+  let prefix = 'menudirecto';
+  U.setStoragePrefix = function (p) { prefix = String(p || 'menudirecto'); };
+  U.storage = {
+    get: function (key, def) {
+      try { const v = localStorage.getItem(prefix + ':' + key); return v == null ? def : JSON.parse(v); } catch (e) { return def; }
+    },
+    set: function (key, val) {
+      try { localStorage.setItem(prefix + ':' + key, JSON.stringify(val)); return true; } catch (e) { return false; }
+    },
+    remove: function (key) { try { localStorage.removeItem(prefix + ':' + key); } catch (e) { /* noop */ } }
+  };
+  U.session = {
+    get: function (key, def) { try { const v = sessionStorage.getItem(prefix + ':' + key); return v == null ? def : JSON.parse(v); } catch (e) { return def; } },
+    set: function (key, val) { try { sessionStorage.setItem(prefix + ':' + key, JSON.stringify(val)); } catch (e) { /* noop */ } },
+    remove: function (key) { try { sessionStorage.removeItem(prefix + ':' + key); } catch (e) { /* noop */ } }
+  };
+
+  U.download = function (filename, data, mime) {
+    const blob = data instanceof Blob ? data : new Blob([data], { type: mime || 'text/plain' });
+    const url = URL.createObjectURL(blob);
+    const a = U.h('a', { href: url, download: filename });
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 1500);
+  };
+
+  U.copy = function (text) {
+    if (navigator.clipboard && window.isSecureContext) {
+      return navigator.clipboard.writeText(text).then(function () { return true; }, function () { return fallbackCopy(text); });
+    }
+    return Promise.resolve(fallbackCopy(text));
+  };
+  function fallbackCopy(text) {
+    const ta = U.h('textarea', { style: 'position:fixed;opacity:0;top:0;left:0', 'aria-hidden': 'true' });
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    ta.remove();
+    return ok;
+  }
+
+  // ---- Toast ----
+  let toastTimer;
+  U.toast = function (msg, kind) {
+    let box = document.getElementById('toast');
+    if (!box) {
+      box = U.h('div', { id: 'toast', class: 'toast', role: 'status', 'aria-live': 'polite' });
+      document.body.appendChild(box);
+    }
+    box.textContent = msg;
+    box.className = 'toast show' + (kind ? ' toast--' + kind : '');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { box.className = 'toast'; }, 2600);
+  };
+
+  // ---- Hojas modales (bottom sheet en móvil, panel en escritorio) ----
+  const stack = [];
+  let scrollLockY = 0;
+
+  function lockScroll() {
+    if (stack.length === 1) {
+      scrollLockY = window.scrollY;
+      document.body.classList.add('no-scroll');
+      document.body.style.top = '-' + scrollLockY + 'px';
+    }
+  }
+  function unlockScroll() {
+    if (stack.length === 0) {
+      document.body.classList.remove('no-scroll');
+      document.body.style.top = '';
+      window.scrollTo(0, scrollLockY);
+    }
+  }
+
+  /** opts: {title, content(Node), className, onClose} -> {el, body, close} */
+  U.openSheet = function (opts) {
+    const previousFocus = document.activeElement;
+    const titleId = U.uid('st');
+    const closeBtn = U.h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Cerrar', text: '✕' });
+    const body = U.h('div', { class: 'sheet__body' }, opts.content);
+    const sheet = U.h('section', { class: 'sheet ' + (opts.className || ''), role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId, tabindex: '-1' },
+      U.h('header', { class: 'sheet__head' }, U.h('h2', { id: titleId, class: 'sheet__title', text: opts.title || '' }), closeBtn),
+      body
+    );
+    const overlay = U.h('div', { class: 'overlay' }, sheet);
+    let closed = false;
+    const api = {
+      el: sheet,
+      body: body,
+      setTitle: function (t) { document.getElementById(titleId).textContent = t; },
+      close: function () {
+        if (closed) return;
+        closed = true;
+        const i = stack.indexOf(api);
+        if (i >= 0) stack.splice(i, 1);
+        overlay.classList.remove('open');
+        setTimeout(function () { overlay.remove(); }, 180);
+        unlockScroll();
+        if (opts.onClose) opts.onClose();
+        if (previousFocus && previousFocus.focus && document.contains(previousFocus)) { try { previousFocus.focus({ preventScroll: true }); } catch (e) { /* noop */ } }
+      }
+    };
+    closeBtn.addEventListener('click', api.close);
+    overlay.addEventListener('mousedown', function (e) { if (e.target === overlay) api.close(); });
+    stack.push(api);
+    lockScroll();
+    document.body.appendChild(overlay);
+    requestAnimationFrame(function () { overlay.classList.add('open'); if (!sheet.contains(document.activeElement)) sheet.focus({ preventScroll: true }); });
+    return api;
+  };
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && stack.length) { stack[stack.length - 1].close(); }
+    if (e.key === 'Tab' && stack.length) { // trampa de foco sencilla
+      const top = stack[stack.length - 1].el;
+      const f = top.querySelectorAll('button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),a[href],[tabindex]:not([tabindex="-1"])');
+      if (!f.length) return;
+      const first = f[0], last = f[f.length - 1];
+      if (!top.contains(document.activeElement)) { first.focus(); e.preventDefault(); }
+      else if (e.shiftKey && document.activeElement === first) { last.focus(); e.preventDefault(); }
+      else if (!e.shiftKey && document.activeElement === last) { first.focus(); e.preventDefault(); }
+    }
+  });
+
+  U.confirmDialog = function (message, okLabel, onOk) {
+    let sheet;
+    const content = U.h('div', { class: 'confirm' },
+      U.h('p', { text: message }),
+      U.h('div', { class: 'row-actions' },
+        U.h('button', { class: 'btn btn--ghost', type: 'button', text: 'Cancelar', onClick: function () { sheet.close(); } }),
+        U.h('button', { class: 'btn btn--danger', type: 'button', text: okLabel || 'Aceptar', onClick: function () { sheet.close(); onOk(); } })
+      ));
+    sheet = U.openSheet({ title: 'Confirmar', content: content, className: 'sheet--small' });
+  };
+})();

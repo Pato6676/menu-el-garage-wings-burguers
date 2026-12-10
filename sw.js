@@ -1,0 +1,60 @@
+/* El Garage · Service Worker
+   - Precarga la "carcasa" de la app para abrir al instante y funcionar con mala señal.
+   - Página y archivos de configuración (config-servicio.js, config-menu.js): "red primero",
+     así un cambio de SERVICIO_ACTIVO o de precios se aplica en la siguiente visita.
+   - Resto (código, estilos, imágenes): "stale-while-revalidate".
+   - Sube VERSION cuando cambies archivos del código para forzar la actualización completa. */
+const VERSION = 'garage-v1';
+const CACHE = 'menudirecto-' + VERSION;
+const SHELL = [
+  './', 'index.html', 'config-servicio.js', 'config-menu.js', 'manifest.json', 'css/styles.css',
+  'js/util.js', 'js/store.js', 'js/qr.js', 'js/ui-menu.js', 'js/ui-cart.js', 'js/ui-owner.js', 'js/app.js',
+  'img/logo.png', 'icons/favicon-64.png', 'icons/icon-192.png', 'icons/icon-512.png'
+];
+const NETWORK_FIRST = /\/(config-servicio|config-menu)\.js$/;
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('menudirecto-') && k !== CACHE).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
+  if (url.origin !== self.location.origin) return;
+
+  if (req.mode === 'navigate' || NETWORK_FIRST.test(url.pathname)) {
+    event.respondWith(
+      caches.open(CACHE).then((cache) =>
+        fetch(req, { cache: 'no-cache' }).then((res) => {
+          if (res && res.ok) cache.put(req, res.clone()).catch(() => {});
+          return res;
+        }).catch(async () => (await cache.match(req, { ignoreSearch: true })) ||
+          (req.mode === 'navigate' ? (await cache.match('index.html')) : null) || Response.error())
+      )
+    );
+    return;
+  }
+
+  event.respondWith(
+    caches.open(CACHE).then(async (cache) => {
+      const cached = await cache.match(req);
+      const network = fetch(req).then((res) => {
+        if (res && res.ok) cache.put(req, res.clone()).catch(() => {});
+        return res;
+      }).catch(() => null);
+      if (cached) { event.waitUntil(network); return cached; }
+      const res = await network;
+      return res || Response.error();
+    })
+  );
+});
