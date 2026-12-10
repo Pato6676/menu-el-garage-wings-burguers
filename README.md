@@ -55,15 +55,32 @@ Los grupos `unica` / `multiple` suman un costo **extra** (ej. `Carne extra: 25`)
 
 **Panel del dueño → Pedidos:** contador de pendientes, consulta cada 5 s mientras el panel está abierto,
 sonido suave e indicador «En vivo» al entrar un pedido, botones Pendiente / En preparación / Entregado,
-filtros y «Archivar entregados de hoy» (los oculta del panel; siguen en la base de datos).
+filtros Pendientes / Entregados / Cancelados / Todos y «Archivar entregados y cancelados» (los oculta del panel;
+siguen en la base de datos y cuentan en el corte). Cada pedido activo tiene «Cancelar pedido» (con motivo opcional):
+queda marcado `cancelado: true` y no suma en el corte. Un cancelado se puede «Reactivar» o «Eliminar definitivamente».
 
-**Reglas de la base de datos** (`database.rules.json`): publícalas una vez en
+**Panel del dueño → Corte:** «Generar corte» calcula el día elegido (por defecto hoy): total vendido, número de
+pedidos, ticket promedio, efectivo / transferencia, recoger / domicilio, entregados / por entregar, cancelados aparte
+y lo más vendido. Si el negocio sigue abierto se marca como **corte parcial**. Se puede enviar por WhatsApp o copiar.
+
+**Panel del dueño → Seguridad (pedidos falsos):** se guarda en `pedidos_el_garage/_seguridad`.
+- *Pedidos en línea:* pausarlos al momento (el carrito muestra el aviso y no deja enviar).
+- *Palabra clave:* el cliente la escribe para enviar el pedido; la dueña la cambia cuando quiera. Se guarda solo su
+  huella SHA-256 (no distingue mayúsculas, acentos ni espacios). Se puede pedir en todos los pedidos o solo en
+  recoger + efectivo (los únicos que entran a cocina sin pasar por WhatsApp).
+- Límite automático de un pedido por minuto desde el mismo celular.
+- Las reglas de Firebase rechazan pedidos nuevos si están pausados o si la palabra clave no coincide.
+
+**Reglas de la base de datos** (`database.rules.json`): publícalas (y vuelve a publicarlas cada vez que cambie
+este archivo; la pestaña Seguridad no guarda hasta que estén publicadas) en
 Firebase Console → Realtime Database → *Reglas* (pegar y **Publicar**), o con la CLI:
 `firebase deploy --only database` (requiere `firebase login` y un `firebase.json` que apunte al archivo).
 
 > Importante: para que el menú funcione sin inicio de sesión, el nodo `pedidos_el_garage` es de lectura y
 > escritura pública; cualquiera que conozca la URL podría leer nombres y teléfonos de los pedidos. Es suficiente
-> para arrancar; para endurecerlo, el siguiente paso es Firebase Authentication (dueño) + App Check.
+> para arrancar; para endurecerlo, el siguiente paso es Firebase Authentication (dueño) + App Check. La palabra
+clave y la pausa frenan a quien juega con la página, no a alguien con conocimientos técnicos que escriba directo
+en la base de datos.
 
 ## Pruebas
 ```bash

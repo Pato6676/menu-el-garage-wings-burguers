@@ -63,9 +63,11 @@
   function openPanel() {
     const tabs = [
       { id: 'pedidos', label: 'Pedidos', render: renderOrdersTab },
+      { id: 'corte', label: 'Corte', render: renderCorteTab },
       { id: 'menu', label: 'Menú', render: renderMenuTab },
       { id: 'qr', label: 'Código QR', render: renderQrTab },
-      { id: 'datos', label: 'Enviar cambios', render: renderDataTab }
+      { id: 'datos', label: 'Enviar cambios', render: renderDataTab },
+      { id: 'seguridad', label: 'Seguridad', render: renderSeguridadTab }
     ];
     const tabBar = h('div', { class: 'tabs', role: 'tablist' });
     const view = h('div', { class: 'owner__view', role: 'tabpanel' });
@@ -134,7 +136,7 @@
         live.seen = {};
         list.forEach(function (o) { live.seen[o.id] = true; });
       } else {
-        const fresh = list.filter(function (o) { return !live.seen[o.id] && o.estado === 'Pendiente' && !o.archivado; });
+        const fresh = list.filter(function (o) { return !live.seen[o.id] && o.estado === 'Pendiente' && !o.archivado && !o.cancelado; });
         list.forEach(function (o) { live.seen[o.id] = true; });
         if (fresh.length) {
           fresh.forEach(function (o) { live.fresh[o.id] = true; });
@@ -150,7 +152,7 @@
     }, function () { live.loading = false; });
   }
 
-  function pendingCount() { return live.list.filter(function (o) { return o.estado === 'Pendiente' && !o.archivado; }).length; }
+  function pendingCount() { return live.list.filter(function (o) { return o.estado === 'Pendiente' && !o.archivado && !o.cancelado; }).length; }
   function paintBadge() {
     if (!live.badge) return;
     const n = pendingCount();
@@ -184,7 +186,7 @@
     view.pendNum = h('strong', { class: 'orders__count num' });
     view.filters = h('div', { class: 'chips chips--wrap orders__filters', role: 'group', 'aria-label': 'Filtrar pedidos' });
     view.list = h('div', { class: 'orders__list' });
-    view.archiveBtn = h('button', { class: 'btn btn--ghost btn--sm orders__archive', type: 'button', onClick: archiveDelivered }, U.icon('archive'), h('span', { text: 'Archivar entregados de hoy' }));
+    view.archiveBtn = h('button', { class: 'btn btn--ghost btn--sm orders__archive', type: 'button', onClick: archiveDelivered }, U.icon('archive'), h('span', { text: 'Archivar entregados y cancelados' }));
     view.appendChild(h('div', { class: 'orders__head' },
       h('div', { class: 'orders__kpi' }, view.pendNum, h('span', { text: 'pendientes' })),
       h('div', { class: 'orders__side' }, view.liveEl,
@@ -200,8 +202,9 @@
   function visible() {
     return live.list.filter(function (o) {
       if (o.archivado) return false;
-      if (live.filter === 'pendientes') return o.estado !== 'Entregado';
-      if (live.filter === 'entregados') return o.estado === 'Entregado';
+      if (live.filter === 'pendientes') return !o.cancelado && o.estado !== 'Entregado';
+      if (live.filter === 'entregados') return !o.cancelado && o.estado === 'Entregado';
+      if (live.filter === 'cancelados') return !!o.cancelado;
       return true;
     });
   }
@@ -210,26 +213,27 @@
     const v = live.view;
     if (!v) return;
     const items = visible();
-    const sig = live.filter + '|' + live.loaded + '|' + live.list.map(function (o) { return o.id + ':' + o.estado + ':' + (o.archivado ? 1 : 0) + ':' + (live.fresh[o.id] ? 1 : 0); }).join(',');
+    const sig = live.filter + '|' + live.loaded + '|' + live.list.map(function (o) { return o.id + ':' + o.estado + ':' + (o.archivado ? 1 : 0) + ':' + (o.cancelado ? 1 : 0) + ':' + (live.fresh[o.id] ? 1 : 0); }).join(',');
     if (!force && sig === live.sig) return;
     live.sig = sig;
 
-    const active = live.list.filter(function (o) { return !o.archivado && o.estado !== 'Entregado'; }).length;
-    const done = live.list.filter(function (o) { return !o.archivado && o.estado === 'Entregado'; }).length;
+    const active = live.list.filter(function (o) { return !o.archivado && !o.cancelado && o.estado !== 'Entregado'; }).length;
+    const done = live.list.filter(function (o) { return !o.archivado && !o.cancelado && o.estado === 'Entregado'; }).length;
+    const canc = live.list.filter(function (o) { return !o.archivado && o.cancelado; }).length;
     const all = live.list.filter(function (o) { return !o.archivado; }).length;
     U.clear(v.filters);
-    [['pendientes', 'Pendientes', active], ['entregados', 'Entregados', done], ['todos', 'Todos', all]].forEach(function (f) {
+    [['pendientes', 'Pendientes', active], ['entregados', 'Entregados', done], ['cancelados', 'Cancelados', canc], ['todos', 'Todos', all]].forEach(function (f) {
       v.filters.appendChild(h('button', { class: 'chip' + (live.filter === f[0] ? ' chip--on' : ''), type: 'button', 'aria-pressed': live.filter === f[0] ? 'true' : 'false', dataset: { filter: f[0] },
         onClick: function () { live.filter = f[0]; renderOrderList(true); } }, f[1] + ' ', h('span', { class: 'num', text: '(' + f[2] + ')' })));
     });
-    v.archiveBtn.hidden = done === 0;
+    v.archiveBtn.hidden = done + canc === 0;
 
     const sc = panel ? panel.body.scrollTop : 0;
     U.clear(v.list);
     if (!live.loaded) v.list.appendChild(h('p', { class: 'orders__empty muted', text: 'Cargando pedidos…' }));
     else if (!items.length) v.list.appendChild(h('div', { class: 'orders__empty' },
       U.icon('bag'),
-      h('p', { text: live.filter === 'pendientes' ? 'Sin pedidos pendientes. Los nuevos aparecerán aquí solos y sonará un aviso.' : live.filter === 'entregados' ? 'Aún no hay pedidos entregados.' : 'Todavía no hay pedidos.' })
+      h('p', { text: live.filter === 'pendientes' ? 'Sin pedidos pendientes. Los nuevos aparecerán aquí solos y sonará un aviso.' : live.filter === 'entregados' ? 'Aún no hay pedidos entregados.' : live.filter === 'cancelados' ? 'No hay pedidos cancelados.' : 'Todavía no hay pedidos.' })
     ));
     else items.forEach(function (o) { v.list.appendChild(orderCard(o)); });
     if (panel) panel.body.scrollTop = sc;
@@ -247,12 +251,14 @@
     if (o.entrega === 'domicilio') what.push('la entrega');
     if (o.pago === 'transferencia') what.push('la transferencia');
     const items = Array.isArray(o.items) ? o.items : [];
-    const card = h('article', { class: 'order order--' + stateClass(o.estado) + (isNew ? ' order--new' : ''), dataset: { id: o.id }, 'aria-label': 'Pedido ' + o.folio },
+    const canc = !!o.cancelado;
+    const card = h('article', { class: 'order order--' + (canc ? 'cancelado' : stateClass(o.estado)) + (isNew && !canc ? ' order--new' : ''), dataset: { id: o.id }, 'aria-label': 'Pedido ' + o.folio },
       h('header', { class: 'order__head' },
         h('span', { class: 'order__folio num', text: o.folio }),
         h('span', { class: 'order__time' }, U.icon('clock'), h('span', { class: 'num', text: String(o.hora || '').slice(0, 5) + (o.fecha ? ' · ' + String(o.fecha).slice(0, 5) : '') })),
-        h('span', { class: 'order__state', text: o.estado })
+        h('span', { class: 'order__state', text: canc ? 'Cancelado' : o.estado })
       ),
+      canc ? h('p', { class: 'order__cancel-note', text: 'Pedido cancelado' + (o.motivoCancelacion ? ': ' + o.motivoCancelacion : '') + '. No cuenta en el corte.' }) : null,
       h('div', { class: 'order__client' },
         h('strong', { text: (o.cliente && o.cliente.nombre) || 'Cliente' }),
         tel ? h('a', { class: 'order__tel', href: 'tel:+52' + tel }, U.icon('phone'), h('span', { class: 'num', text: fmtPhone(tel) }))
@@ -272,18 +278,22 @@
       })),
       o.comentarios ? h('p', { class: 'order__note', text: 'Comentarios: ' + o.comentarios }) : null,
       h('div', { class: 'order__total' }, h('span', { text: 'Total' }), h('strong', { class: 'num', text: U.money(o.total) + (o.envioPorConfirmar ? ' + envío' : '') })),
-      needsWa ? h('div', { class: 'coord' },
+      needsWa && !canc ? h('div', { class: 'coord' },
         h('p', null, U.icon('chat'), h('span', { text: tel
           ? 'El cliente te contactó por WhatsApp para ponerse de acuerdo con ' + what.join(' y ') + '.'
           : 'El cliente no dejó teléfono: abrirá WhatsApp hacia el negocio para ponerse de acuerdo con ' + what.join(' y ') + '. Respóndele desde ese chat.' })),
         tel ? h('a', { class: 'btn btn--wa btn--sm', href: 'https://wa.me/52' + tel, target: '_blank', rel: 'noopener noreferrer' }, U.icon('chat'), h('span', { text: 'Abrir chat con cliente' })) : null
       ) : null,
-      h('div', { class: 'seg', role: 'group', 'aria-label': 'Estado del pedido ' + o.folio },
+      canc ? null : h('div', { class: 'seg', role: 'group', 'aria-label': 'Estado del pedido ' + o.folio },
         P.ESTADOS.map(function (e) {
           return h('button', { class: 'seg__btn seg__btn--' + stateClass(e) + (o.estado === e ? ' seg__btn--on' : ''), type: 'button', 'aria-pressed': o.estado === e ? 'true' : 'false', text: e,
             onClick: function () { changeState(o, e); } });
         })
-      )
+      ),
+      h('div', { class: 'order__actions' }, canc
+        ? [h('button', { class: 'link-btn', type: 'button', text: 'Reactivar pedido', onClick: function () { setCancel(o, false); } }),
+           h('button', { class: 'link-btn link-btn--danger', type: 'button', text: 'Eliminar definitivamente', onClick: function () { removeOrder(o); } })]
+        : h('button', { class: 'link-btn link-btn--danger order__cancel', type: 'button', text: 'Cancelar pedido', onClick: function () { askCancel(o); } }))
     );
     return card;
   }
@@ -303,15 +313,254 @@
     });
   }
 
+  function askCancel(o) {
+    const motivo = h('input', { class: 'input', type: 'text', maxlength: 120, id: 'f-motivo', placeholder: 'Ej. Pedido falso, el cliente no contestó…' });
+    let sheet;
+    sheet = U.openSheet({ title: 'Cancelar ' + o.folio, className: 'sheet--small', content: h('div', { class: 'confirm' },
+      h('p', { text: 'El pedido de ' + ((o.cliente && o.cliente.nombre) || 'cliente') + ' por ' + U.money(o.total) + ' quedará marcado como cancelado y no contará en el corte.' }),
+      h('label', { class: 'field' }, h('span', { class: 'field__label', text: 'Motivo (opcional)' }), motivo),
+      h('div', { class: 'row-actions' },
+        h('button', { class: 'btn btn--ghost', type: 'button', text: 'Volver', onClick: function () { sheet.close(); } }),
+        h('button', { class: 'btn btn--danger', type: 'button', text: 'Cancelar pedido', onClick: function () { sheet.close(); setCancel(o, true, motivo.value.trim()); } })
+      )
+    ) });
+    setTimeout(function () { motivo.focus(); }, 80);
+  }
+
+  function setCancel(o, value, motivo) {
+    const prev = { cancelado: o.cancelado, motivo: o.motivoCancelacion };
+    o.cancelado = value; o.motivoCancelacion = value ? (motivo || '') : '';
+    delete live.fresh[o.id];
+    paintBadge(); paintLiveHead(); renderOrderList(true);
+    P.setCancelado(o.id, value, motivo).then(function () {
+      U.toast(o.folio + (value ? ' cancelado' : ' reactivado'));
+    }, function () {
+      o.cancelado = prev.cancelado; o.motivoCancelacion = prev.motivo;
+      paintBadge(); paintLiveHead(); renderOrderList(true);
+      U.toast('No se pudo actualizar ' + o.folio + '. Revisa tu conexión.', 'error');
+    });
+  }
+
+  function removeOrder(o) {
+    U.confirmDialog('¿Eliminar definitivamente el pedido ' + o.folio + '? Se borra de la base de datos y no se puede recuperar.', 'Eliminar', function () {
+      P.remove(o.id).then(function () {
+        live.list = live.list.filter(function (x) { return x.id !== o.id; });
+        paintBadge(); renderOrderList(true);
+        U.toast(o.folio + ' eliminado');
+      }, function () { U.toast('No se pudo eliminar. Revisa tu conexión.', 'error'); });
+    });
+  }
+
   function archiveDelivered() {
-    const list = live.list.filter(function (o) { return o.estado === 'Entregado' && !o.archivado; });
+    const list = live.list.filter(function (o) { return (o.estado === 'Entregado' || o.cancelado) && !o.archivado; });
     if (!list.length) return;
-    U.confirmDialog('¿Archivar ' + list.length + (list.length === 1 ? ' pedido entregado' : ' pedidos entregados') + '? Dejarán de verse en el panel (siguen guardados en la base de datos).', 'Archivar', function () {
+    U.confirmDialog('¿Archivar ' + list.length + (list.length === 1 ? ' pedido entregado o cancelado' : ' pedidos entregados o cancelados') + '? Dejarán de verse en el panel (siguen guardados y cuentan en el corte).', 'Archivar', function () {
       P.archiveDelivered(list).then(function (n) {
         list.forEach(function (o) { o.archivado = true; });
         paintBadge(); renderOrderList(true);
         U.toast(n + (n === 1 ? ' pedido archivado' : ' pedidos archivados'));
       }, function () { U.toast('No se pudo archivar. Revisa tu conexión.', 'error'); });
+    });
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Pestaña Corte (diario o parcial)                                    */
+  /* ------------------------------------------------------------------ */
+  function renderCorteTab(view) {
+    const today = S.stamp(new Date()).dia;
+    const date = h('input', { class: 'input corte__date', type: 'date', id: 'corte-fecha', value: today, max: today, 'aria-label': 'Día del corte' });
+    const out = h('div', { class: 'corte__out', 'aria-live': 'polite' });
+    const btn = h('button', { class: 'btn btn--primary', type: 'button', id: 'corte-generar', onClick: generar }, U.icon('check'), h('span', { text: 'Generar corte' }));
+    view.appendChild(h('div', { class: 'corte__head' },
+      h('p', { class: 'muted', text: 'Toca «Generar corte» para ver lo vendido del día. Si el negocio sigue abierto, es un corte parcial hasta este momento.' }),
+      h('div', { class: 'corte__controls' }, h('label', { class: 'field corte__field' }, h('span', { class: 'field__label', text: 'Día' }), date), btn)
+    ));
+    view.appendChild(out);
+
+    function generar() {
+      btn.disabled = true;
+      U.clear(out);
+      out.appendChild(h('p', { class: 'muted', text: 'Calculando…' }));
+      P.list().then(function (res) {
+        btn.disabled = false;
+        U.clear(out);
+        const c = calcCorte(res.list, date.value || today);
+        if (res.offline) out.appendChild(h('p', { class: 'notice notice--warn', text: 'Sin conexión: el corte usa la última copia guardada en este dispositivo.' }));
+        out.appendChild(corteView(c));
+      });
+    }
+    generar();
+  }
+
+  function sumTotal(arr) { return Math.round(arr.reduce(function (a, o) { return a + (Number(o.total) || 0); }, 0) * 100) / 100; }
+
+  function calcCorte(list, dia) {
+    const now = S.stamp(new Date());
+    const delDia = list.filter(function (o) { return o.dia === dia; });
+    const val = delDia.filter(function (o) { return !o.cancelado; });
+    const canc = delDia.filter(function (o) { return o.cancelado; });
+    function grupo(fn) { const a = val.filter(fn); return { n: a.length, total: sumTotal(a) }; }
+    const prods = {};
+    val.forEach(function (o) {
+      (Array.isArray(o.items) ? o.items : []).forEach(function (it) {
+        const k = it.titulo || it.nombre || 'Platillo';
+        prods[k] = prods[k] || { nombre: k, cant: 0, total: 0 };
+        prods[k].cant += Number(it.cantidad) || 0;
+        prods[k].total += Number(it.total) || 0;
+      });
+    });
+    const top = Object.keys(prods).map(function (k) { return prods[k]; }).sort(function (a, b) { return b.cant - a.cant || b.total - a.total; });
+    const parcial = dia === now.dia && S.openStatus().open;
+    const p = dia.split('-');
+    return {
+      dia: dia, fecha: p[2] + '/' + p[1] + '/' + p[0], parcial: parcial, hora: now.hora.slice(0, 5),
+      pedidos: val.length, total: sumTotal(val), promedio: val.length ? Math.round(sumTotal(val) / val.length * 100) / 100 : 0,
+      efectivo: grupo(function (o) { return o.pago === 'efectivo'; }),
+      transferencia: grupo(function (o) { return o.pago === 'transferencia'; }),
+      recoger: grupo(function (o) { return o.entrega === 'recoger'; }),
+      domicilio: grupo(function (o) { return o.entrega === 'domicilio'; }),
+      entregados: grupo(function (o) { return o.estado === 'Entregado'; }),
+      abiertos: grupo(function (o) { return o.estado !== 'Entregado'; }),
+      cancelados: { n: canc.length, total: sumTotal(canc) },
+      envioPend: val.filter(function (o) { return o.envioPorConfirmar; }).length,
+      top: top.slice(0, 5)
+    };
+  }
+
+  function corteTitulo(c) { return c.parcial ? 'Corte parcial · ' + c.fecha + ' hasta las ' + c.hora : 'Corte del día · ' + c.fecha; }
+
+  function corteTexto(c) {
+    const L = [];
+    const nm = S.cfg.negocio.nombreCorto || S.cfg.negocio.nombre || '';
+    L.push('*' + corteTitulo(c).toUpperCase() + '* · ' + nm);
+    L.push('');
+    L.push('*Total vendido: ' + U.money(c.total) + '*');
+    L.push('Pedidos: ' + c.pedidos + ' · Ticket promedio: ' + U.money(c.promedio));
+    L.push('');
+    L.push('Efectivo: ' + U.money(c.efectivo.total) + ' (' + c.efectivo.n + ')');
+    L.push('Transferencia: ' + U.money(c.transferencia.total) + ' (' + c.transferencia.n + ')');
+    L.push('Recoger en local: ' + U.money(c.recoger.total) + ' (' + c.recoger.n + ')');
+    L.push('Envío a domicilio: ' + U.money(c.domicilio.total) + ' (' + c.domicilio.n + ')');
+    L.push('Entregados: ' + U.money(c.entregados.total) + ' (' + c.entregados.n + ')');
+    if (c.abiertos.n) L.push('Sin entregar: ' + U.money(c.abiertos.total) + ' (' + c.abiertos.n + ')');
+    L.push('Cancelados (no suman): ' + c.cancelados.n + (c.cancelados.n ? ' · ' + U.money(c.cancelados.total) : ''));
+    if (c.envioPend) L.push('Envíos a domicilio cobrados aparte: ' + c.envioPend);
+    if (c.top.length) {
+      L.push('');
+      L.push('*Más vendidos*');
+      c.top.forEach(function (t, i) { L.push((i + 1) + ') ' + t.cant + ' × ' + t.nombre + ' — ' + U.money(t.total)); });
+    }
+    return L.join('\n');
+  }
+
+  function corteView(c) {
+    function row(label, g, cls) {
+      return h('div', { class: 'corte__row' + (cls ? ' ' + cls : '') }, h('span', { text: label }),
+        h('span', { class: 'corte__n num', text: g.n + (g.n === 1 ? ' pedido' : ' pedidos') }), h('strong', { class: 'num', text: U.money(g.total) }));
+    }
+    const text = corteTexto(c);
+    return h('section', { class: 'corte', 'aria-label': corteTitulo(c) },
+      h('header', { class: 'corte__title' },
+        h('span', { class: 'corte__badge' + (c.parcial ? ' corte__badge--live' : ''), text: c.parcial ? 'Parcial' : 'Del día' }),
+        h('h3', { text: c.parcial ? c.fecha + ' · hasta las ' + c.hora : c.fecha })),
+      h('div', { class: 'corte__kpis' },
+        h('div', { class: 'kpi kpi--main' }, h('span', { class: 'kpi__label', text: 'Total vendido' }), h('strong', { class: 'kpi__value num', id: 'corte-total', text: U.money(c.total) })),
+        h('div', { class: 'kpi' }, h('span', { class: 'kpi__label', text: 'Pedidos' }), h('strong', { class: 'kpi__value num', id: 'corte-pedidos', text: String(c.pedidos) })),
+        h('div', { class: 'kpi' }, h('span', { class: 'kpi__label', text: 'Ticket promedio' }), h('strong', { class: 'kpi__value num', text: U.money(c.promedio) }))
+      ),
+      h('div', { class: 'corte__group' }, h('h4', { text: 'Forma de pago' }), row('Efectivo', c.efectivo), row('Transferencia', c.transferencia)),
+      h('div', { class: 'corte__group' }, h('h4', { text: 'Tipo de entrega' }), row('Recoger en local', c.recoger), row('Envío a domicilio', c.domicilio),
+        c.envioPend ? h('p', { class: 'corte__hint', text: 'El costo de envío no está incluido: se cobra aparte (' + c.envioPend + (c.envioPend === 1 ? ' pedido' : ' pedidos') + ').' }) : null),
+      h('div', { class: 'corte__group' }, h('h4', { text: 'Estado' }), row('Entregados', c.entregados), c.abiertos.n ? row('Sin entregar todavía', c.abiertos) : null,
+        row('Cancelados (no suman)', c.cancelados, 'corte__row--canc')),
+      c.top.length ? h('div', { class: 'corte__group' }, h('h4', { text: 'Más vendidos' }),
+        c.top.map(function (t) { return h('div', { class: 'corte__row' }, h('span', { text: t.nombre }), h('span', { class: 'corte__n num', text: t.cant + ' vendidos' }), h('strong', { class: 'num', text: U.money(t.total) })); })) : null,
+      !c.pedidos && !c.cancelados.n ? h('p', { class: 'orders__empty muted', text: 'No hay pedidos registrados en este día.' }) : null,
+      h('div', { class: 'row-actions row-actions--wrap corte__share' },
+        h('a', { class: 'btn btn--wa btn--sm', href: 'https://wa.me/?text=' + encodeURIComponent(text), target: '_blank', rel: 'noopener noreferrer' }, U.icon('chat'), h('span', { text: 'Enviar por WhatsApp' })),
+        h('button', { class: 'btn btn--ghost btn--sm', type: 'button', text: 'Copiar corte', onClick: function () { U.copy(text).then(function () { U.toast('Corte copiado'); }); } })
+      )
+    );
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Pestaña Seguridad (pedidos falsos)                                  */
+  /* ------------------------------------------------------------------ */
+  function renderSeguridadTab(view) {
+    view.appendChild(h('p', { class: 'muted', text: 'Cargando…' }));
+    P.seguridad(true).then(function (seg) {
+      U.clear(view);
+      const st = Object.assign({}, seg);
+      const saved = U.storage.get('claveTexto', '');
+
+      const pedidosSw = h('button', { class: 'switch', type: 'button', role: 'switch', id: 'seg-pedidos' });
+      const claveSw = h('button', { class: 'switch', type: 'button', role: 'switch', id: 'seg-clave' });
+      function paintSw(sw, on, onTxt, offTxt) { sw.setAttribute('aria-checked', on ? 'true' : 'false'); sw.textContent = on ? onTxt : offTxt; sw.classList.toggle('switch--off', !on); }
+      function paint() {
+        paintSw(pedidosSw, st.pedidosActivos !== false, 'Recibiendo', 'Pausados');
+        paintSw(claveSw, !!st.claveActiva, 'Activada', 'Desactivada');
+        claveBox.hidden = !st.claveActiva;
+      }
+      pedidosSw.addEventListener('click', function () { st.pedidosActivos = st.pedidosActivos === false; paint(); });
+      claveSw.addEventListener('click', function () { st.claveActiva = !st.claveActiva; paint(); });
+
+      const clave = h('input', { class: 'input', type: 'text', id: 'seg-clave-texto', maxlength: 40, autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', placeholder: saved ? '' : 'Ej. garage24', value: saved });
+      const mensaje = h('input', { class: 'input', type: 'text', id: 'seg-mensaje', maxlength: 120, value: st.mensaje || '' });
+      const alcance = h('div', { class: 'choice-grid', role: 'radiogroup', 'aria-label': 'Cuándo pedir la palabra clave' });
+      [['todos', 'Todos los pedidos'], ['recoger_efectivo', 'Solo recoger + efectivo']].forEach(function (a) {
+        const input = h('input', { type: 'radio', name: 'seg-alcance', value: a[0] });
+        input.checked = (st.alcance || 'todos') === a[0];
+        input.addEventListener('change', function () { st.alcance = a[0]; });
+        alcance.appendChild(h('label', { class: 'choice' }, input, h('span', { class: 'choice__label', text: a[1] })));
+      });
+      const err = h('p', { class: 'form-error', role: 'alert', hidden: true });
+      const claveBox = h('div', { class: 'seg__sub' },
+        h('label', { class: 'field' }, h('span', { class: 'field__label', text: 'Palabra clave' + (saved ? ' (actual)' : '') }), clave,
+          h('span', { class: 'field__hint', text: 'Cámbiala cuando quieras. No distingue mayúsculas, acentos ni espacios.' })),
+        h('div', { class: 'field' }, h('span', { class: 'field__label', text: 'Pedirla en' }), alcance),
+        h('label', { class: 'field' }, h('span', { class: 'field__label', text: 'Dónde la consigue el cliente (se le muestra en el pedido)' }), mensaje)
+      );
+      const saveBtn = h('button', { class: 'btn btn--primary btn--block', type: 'button', id: 'seg-guardar', text: 'Guardar seguridad', onClick: save });
+
+      view.appendChild(h('div', { class: 'seg__card' },
+        h('div', { class: 'seg__row' }, h('div', null, h('strong', { text: 'Pedidos en línea' }),
+          h('p', { class: 'muted', text: 'Si recibes pedidos falsos en este momento, páusalos. Los clientes verán que por ahora no se reciben pedidos.' })), pedidosSw)));
+      view.appendChild(h('div', { class: 'seg__card' },
+        h('div', { class: 'seg__row' }, h('div', null, h('strong', { text: 'Palabra clave' }),
+          h('p', { class: 'muted', text: 'El cliente debe escribirla para enviar su pedido. Compártela en el local, en tus estados de WhatsApp o en el cartel.' })), claveSw),
+        claveBox));
+      view.appendChild(err);
+      view.appendChild(saveBtn);
+      view.appendChild(h('div', { class: 'seg__info' },
+        h('p', { class: 'seg__info-title', text: 'Protección incluida' }),
+        h('ul', null,
+          h('li', { text: 'Cancelar pedido: en Pedidos, cada tarjeta tiene «Cancelar pedido». Queda marcado como cancelado y no suma en el corte. Si es falso, puedes eliminarlo definitivamente.' }),
+          h('li', { text: 'Límite automático: desde un mismo celular solo se puede enviar un pedido por minuto.' }),
+          h('li', { text: 'Domicilio y transferencia siempre se confirman por WhatsApp antes de prepararlos.' })
+        )));
+      paint();
+
+      function save() {
+        err.hidden = true;
+        const txt = clave.value.trim();
+        if (st.claveActiva && txt.replace(/\s+/g, '').length < 3) { err.textContent = 'Escribe una palabra clave de al menos 3 letras.'; err.hidden = false; clave.focus(); return; }
+        saveBtn.disabled = true;
+        (st.claveActiva ? P.hashKey(txt) : Promise.resolve(st.claveHash || '')).then(function (hash) {
+          st.claveHash = hash;
+          st.mensaje = mensaje.value.trim();
+          return P.saveSeguridad(st);
+        }).then(function () {
+          saveBtn.disabled = false;
+          if (st.claveActiva) U.storage.set('claveTexto', txt);
+          U.toast(st.pedidosActivos === false ? 'Pedidos en línea pausados' : st.claveActiva ? 'Palabra clave guardada' : 'Seguridad guardada');
+        }, function (e) {
+          saveBtn.disabled = false;
+          err.textContent = e && (e.status === 401 || e.status === 403)
+            ? 'Firebase rechazó el cambio: falta publicar las reglas nuevas de la base de datos (database.rules.json).'
+            : 'No se pudo guardar. Revisa tu conexión.';
+          err.hidden = false;
+        });
+      }
     });
   }
 

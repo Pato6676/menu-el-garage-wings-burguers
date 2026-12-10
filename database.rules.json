@@ -9,13 +9,26 @@
       "_folio": {
         ".validate": "newData.isNumber() && newData.val() >= 0"
       },
+      "_seguridad": {
+        ".validate": "newData.hasChildren(['pedidosActivos', 'claveActiva', 'alcance'])",
+        "pedidosActivos": { ".validate": "newData.isBoolean()" },
+        "claveActiva": { ".validate": "newData.isBoolean()" },
+        "claveHash": { ".validate": "newData.isString() && newData.val().length <= 64" },
+        "alcance": { ".validate": "newData.val() === 'todos' || newData.val() === 'recoger_efectivo'" },
+        "mensaje": { ".validate": "newData.isString() && newData.val().length <= 120" },
+        "actualizado": { ".validate": "newData.isNumber()" },
+        "$otro": { ".validate": false }
+      },
       "$pedido": {
-        ".validate": "$pedido === '_folio' || newData.hasChildren(['folio', 'num', 'ts', 'estado', 'cliente', 'items', 'total'])",
+        ".validate": "newData.hasChildren(['folio', 'num', 'ts', 'estado', 'cliente', 'items', 'total']) && (data.exists() || (root.child('pedidos_el_garage/_seguridad/pedidosActivos').val() !== false && (root.child('pedidos_el_garage/_seguridad/claveActiva').val() !== true || (root.child('pedidos_el_garage/_seguridad/alcance').val() === 'recoger_efectivo' && !(newData.child('entrega').val() === 'recoger' && newData.child('pago').val() === 'efectivo')) || newData.child('claveHash').val() === root.child('pedidos_el_garage/_seguridad/claveHash').val())))",
         "estado": {
           ".validate": "newData.val() === 'Pendiente' || newData.val() === 'En preparación' || newData.val() === 'Entregado'"
         },
         "total": { ".validate": "newData.isNumber() && newData.val() >= 0" },
-        "archivado": { ".validate": "newData.isBoolean()" }
+        "archivado": { ".validate": "newData.isBoolean()" },
+        "cancelado": { ".validate": "newData.isBoolean()" },
+        "canceladoTs": { ".validate": "newData.isNumber()" },
+        "motivoCancelacion": { ".validate": "newData.isString() && newData.val().length <= 200" }
       }
     }
   }

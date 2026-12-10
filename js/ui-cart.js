@@ -48,6 +48,7 @@
     if (cartSheet) return;
     const co = S.checkout, cfg = S.cfg;
     const el = {};
+    let seg = null; // configuración de seguridad (palabra clave / pausa)
     const root = h('div', { class: 'cart' });
 
     // ---- contenedores ----
@@ -140,6 +141,24 @@
     el.form.appendChild(el.pays);
     el.form.appendChild(el.payDetail);
     el.form.appendChild(field('Comentarios del pedido (opcional)', el.comentarios));
+    // ---- seguridad: palabra clave y pausa de pedidos (las define el dueño) ----
+    el.clave = h('input', { class: 'input', type: 'text', id: 'f-clave', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', maxlength: 40, placeholder: 'Escribe la palabra clave' });
+    el.claveHint = h('span', { class: 'field__hint' });
+    el.claveWrap = h('div', { class: 'cart__block keybox', hidden: true },
+      h('label', { class: 'field' }, h('span', { class: 'field__label' }, U.icon('lock'), h('span', { text: 'Palabra clave del día *' })), el.clave, el.claveHint));
+    el.clave.addEventListener('input', function () { el.clave.classList.remove('input--bad'); });
+    el.paused = h('p', { class: 'notice notice--warn', role: 'status', hidden: true, text: 'Por el momento no estamos recibiendo pedidos en línea. Llámanos o escríbenos por WhatsApp.' });
+    el.form.appendChild(el.claveWrap);
+    el.form.appendChild(el.paused);
+    function renderSecurity() {
+      const need = MD.pedidos.needsKey(seg, co.modo, co.pago);
+      el.claveWrap.hidden = !need;
+      el.claveHint.textContent = seg && seg.mensaje ? seg.mensaje : '';
+      const paused = !!(seg && seg.pedidosActivos === false);
+      el.paused.hidden = !paused;
+      el.send.disabled = paused || (!S.openStatus().open && !cfg.permitirPedidoCerrado);
+    }
+    MD.pedidos.seguridad().then(function (v) { seg = v; renderSecurity(); });
     el.form.appendChild(el.summary);
     el.form.appendChild(el.notice);
     el.form.appendChild(el.flow);
@@ -259,7 +278,7 @@
       if (co.modo === 'domicilio' && t.zone && t.minimo > 0 && t.subtotal < t.minimo) msgs.push('El pedido mínimo para esta zona es ' + U.money(t.minimo) + '.');
       el.notice.hidden = !msgs.length;
       el.notice.textContent = msgs.join(' ');
-      el.send.disabled = !st.open && !cfg.permitirPedidoCerrado;
+      el.send.disabled = (!st.open && !cfg.permitirPedidoCerrado) || !!(seg && seg.pedidosActivos === false);
       if (co.pago === 'efectivo') renderCashHelp();
     }
 
@@ -285,12 +304,13 @@
         : 'Tu pedido entra directo a cocina con folio. No necesitas enviar mensaje.' }));
       el.send.className = 'btn btn--block btn--send ' + (wa ? 'btn--wa' : 'btn--primary');
       el.send.textContent = wa ? 'Confirmar y enviar por WhatsApp' : 'Confirmar pedido';
+      if (el.claveWrap) renderSecurity();
     }
 
     function showError(fieldKey, msg) {
       el.error.textContent = msg;
       el.error.hidden = false;
-      const target = { nombre: el.nombre.input, telefono: el.telefono.input, calle: el.calle.input, zona: el.zona, efectivo: el.cashInput }[fieldKey];
+      const target = { clave: el.clave, nombre: el.nombre.input, telefono: el.telefono.input, calle: el.calle.input, zona: el.zona, efectivo: el.cashInput }[fieldKey];
       if (target) { target.classList.add('input--bad'); target.focus({ preventScroll: true }); target.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
       else el.error.scrollIntoView({ block: 'center', behavior: 'smooth' });
     }
@@ -299,12 +319,18 @@
     function send() {
       if (sending) return;
       el.error.hidden = true;
-      [el.nombre.input, el.telefono.input, el.calle.input, el.zona, el.cashInput].forEach(function (i) { i.classList.remove('input--bad'); });
+      [el.clave, el.nombre.input, el.telefono.input, el.calle.input, el.zona, el.cashInput].forEach(function (i) { i.classList.remove('input--bad'); });
       const unavailable = S.cart.filter(function (it) { const p = S.getProduct(it.id); return !p || p.agotado; })[0];
       if (unavailable) { showError('items', 'Hay productos agotados en tu pedido. Quítalos para continuar.'); return; }
       const errs = S.validateCheckout();
       if (errs.length) { showError(errs[0].field, errs[0].msg); return; }
       if (!S.openStatus().open && !cfg.permitirPedidoCerrado) { showError('items', 'Estamos cerrados en este momento.'); return; }
+      // Un pedido por minuto desde el mismo teléfono (evita pedidos repetidos o de broma).
+      const last = U.storage.get('ultimoEnvio', 0);
+      if (typeof last === 'number' && Date.now() - last < 60000) {
+        showError('items', 'Acabas de enviar un pedido. Espera ' + Math.ceil((60000 - (Date.now() - last)) / 1000) + ' segundos para enviar otro.');
+        return;
+      }
       co.telefono = co.sinTelefono ? '' : S.cleanPhone(co.telefono);
       S.saveCheckout();
       const order = S.buildOrder();
@@ -313,11 +339,30 @@
       el.send.disabled = true;
       el.send.classList.add('btn--busy');
       el.send.textContent = 'Registrando tu pedido…';
-      MD.pedidos.create(order).then(function (res) {
+      function stop(field, msg) {
         sending = false;
         el.send.disabled = false;
         el.send.classList.remove('btn--busy');
         el.send.textContent = label;
+        if (msg) showError(field, msg);
+      }
+      MD.pedidos.seguridad(true).then(function (v) {
+        seg = v; renderSecurity();
+        if (seg.pedidosActivos === false) throw { field: 'items', msg: 'Por el momento no estamos recibiendo pedidos en línea. Llámanos o escríbenos por WhatsApp.' };
+        if (!MD.pedidos.needsKey(seg, order.entrega, order.pago)) return order;
+        if (!el.clave.value.trim()) throw { field: 'clave', msg: 'Escribe la palabra clave del día. ' + (seg.mensaje || '') };
+        return MD.pedidos.hashKey(el.clave.value).then(function (hash) {
+          if (hash !== seg.claveHash) throw { field: 'clave', msg: 'La palabra clave no es correcta. ' + (seg.mensaje || '') };
+          order.claveHash = hash;
+          return order;
+        });
+      }).then(function (order) {
+        return MD.pedidos.create(order);
+      }).then(function (res) {
+        if (res.rejected) { stop('items', 'No pudimos registrar tu pedido. Revisa la palabra clave o comunícate con el negocio.'); return; }
+        stop();
+        U.storage.set('ultimoEnvio', Date.now());
+        el.clave.value = '';
         const o = res.order;
         const wa = S.needsWhatsapp(o) || res.offline;
         const text = S.orderMessage(o), url = S.whatsappUrl(text);
@@ -326,6 +371,9 @@
         co.efectivo = ''; co.comentarios = ''; S.saveCheckout();
         if (cartSheet) cartSheet.close();
         showDone(o, wa, url, text, res.offline);
+      }, function (e) {
+        if (e && e.msg) stop(e.field, e.msg);
+        else { console.error(e); stop('items', 'No pudimos registrar tu pedido. Intenta de nuevo.'); }
       });
     }
 
@@ -336,7 +384,7 @@
       a.remove();
     }
 
-    // ---- montaje ----    // ---- montaje ----
+    // ---- montaje ----
     paintNoTel();
     renderItems();
     el.domBox.hidden = co.modo !== 'domicilio';

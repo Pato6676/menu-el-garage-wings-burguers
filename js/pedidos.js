@@ -71,6 +71,8 @@
       U.storage.set('ultimoPedido', { id: o.id, folio: o.folio, ts: o.ts });
       return { order: o, offline: false };
     }, function (err) {
+      // Rechazado por las reglas (pedidos pausados o palabra clave incorrecta): no se guarda.
+      if (err && (err.status === 401 || err.status === 403)) return { order: order, rejected: true };
       console.info('Pedido guardado en el teléfono (sin conexión con la nube):', err && err.message);
       order.folio = 'L-' + String(order.ts).slice(-4);
       order.provisional = true;
@@ -125,13 +127,57 @@
     return request('PATCH', encodeURIComponent(id), { estado: estado, actualizado: Date.now() });
   };
 
-  /** Archiva (oculta del panel) los pedidos entregados. */
+  /** Cancela (o reactiva) un pedido: queda guardado y marcado, y no cuenta en el corte. */
+  P.setCancelado = function (id, cancelado, motivo) {
+    return request('PATCH', encodeURIComponent(id), cancelado
+      ? { cancelado: true, canceladoTs: Date.now(), motivoCancelacion: String(motivo || '').slice(0, 120) }
+      : { cancelado: false, canceladoTs: null, motivoCancelacion: null });
+  };
+
+  /** Borra un pedido de la base de datos (solo para pedidos falsos ya cancelados). */
+  P.remove = function (id) { return request('DELETE', encodeURIComponent(id)); };
+
+  /** Archiva (oculta del panel) los pedidos entregados y los cancelados. */
   P.archiveDelivered = function (orders) {
     const patch = {};
-    orders.forEach(function (o) { if (o.estado === 'Entregado' && !o.archivado) patch[o.id + '/archivado'] = true; });
+    orders.forEach(function (o) { if ((o.estado === 'Entregado' || o.cancelado) && !o.archivado) patch[o.id + '/archivado'] = true; });
     const n = Object.keys(patch).length;
     if (!n) return Promise.resolve(0);
     return request('PATCH', '', patch).then(function () { return n; });
+  };
+
+  /* ---------------- seguridad (palabra clave y pausa) ---------------- */
+  P.SEGURIDAD_DEF = { pedidosActivos: true, claveActiva: false, claveHash: '', alcance: 'todos', mensaje: 'Pídela en el local o por WhatsApp.' };
+  let segCache = null, segAt = 0;
+  /** Configuración de seguridad vigente (se consulta a Firebase; 20 s de caché). */
+  P.seguridad = function (fresh) {
+    if (!fresh && segCache && Date.now() - segAt < 20000) return Promise.resolve(segCache);
+    return request('GET', '_seguridad').then(function (v) {
+      segCache = Object.assign({}, P.SEGURIDAD_DEF, v && typeof v === 'object' ? v : {});
+      segAt = Date.now();
+      return segCache;
+    }, function () { return segCache || Object.assign({}, P.SEGURIDAD_DEF); });
+  };
+  P.saveSeguridad = function (cfg) {
+    const v = {
+      pedidosActivos: cfg.pedidosActivos !== false, claveActiva: !!cfg.claveActiva, claveHash: String(cfg.claveHash || ''),
+      alcance: cfg.alcance === 'recoger_efectivo' ? 'recoger_efectivo' : 'todos',
+      mensaje: String(cfg.mensaje || '').slice(0, 120), actualizado: Date.now()
+    };
+    return request('PUT', '_seguridad', v).then(function () { segCache = v; segAt = Date.now(); return v; });
+  };
+  /** ¿Este pedido necesita palabra clave? */
+  P.needsKey = function (seg, entrega, pago) {
+    if (!seg || !seg.claveActiva || !seg.claveHash) return false;
+    return seg.alcance === 'recoger_efectivo' ? (entrega === 'recoger' && pago === 'efectivo') : true;
+  };
+  /** Huella SHA-256 de la palabra clave (sin acentos, mayúsculas ni espacios). */
+  P.hashKey = function (key) {
+    const norm = String(key || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, '');
+    const data = new TextEncoder().encode('el-garage|' + norm);
+    return crypto.subtle.digest('SHA-256', data).then(function (buf) {
+      return Array.prototype.map.call(new Uint8Array(buf), function (b) { return b.toString(16).padStart(2, '0'); }).join('');
+    });
   };
 
   window.addEventListener('online', function () { P.flush(); });
