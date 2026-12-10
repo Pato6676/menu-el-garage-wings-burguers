@@ -399,7 +399,7 @@
   /* ------------------------------------------------------------------ */
   /* Datos del pedido (cliente, modalidad, pago)                          */
   /* ------------------------------------------------------------------ */
-  S.checkout = { nombre: '', telefono: '', modo: '', mesa: '', zona: '', calle: '', refs: '', pago: '', efectivo: '', comentarios: '' };
+  S.checkout = { nombre: '', telefono: '', sinTelefono: '', modo: '', mesa: '', zona: '', calle: '', refs: '', pago: '', efectivo: '', comentarios: '' };
   S.loadCheckout = function () {
     const saved = U.storage.get('checkout', {});
     Object.keys(S.checkout).forEach(function (k) { if (typeof saved[k] === 'string') S.checkout[k] = str(saved[k], 300); });
@@ -435,7 +435,8 @@
     if (!S.cart.length) errs.push({ field: 'items', msg: 'Tu pedido está vacío.' });
     if (!S.cfg.whatsapp) errs.push({ field: 'wa', msg: 'Este menú no tiene número de WhatsApp configurado.' });
     if (!co.nombre.trim()) errs.push({ field: 'nombre', msg: 'Escribe tu nombre.' });
-    if (!/^\d{10}$/.test(S.cleanPhone(co.telefono))) errs.push({ field: 'telefono', msg: 'Escribe tu teléfono / WhatsApp a 10 dígitos.' });
+    // Teléfono opcional: solo se valida si el cliente lo escribe.
+    if (!co.sinTelefono && co.telefono.trim() && !/^\d{10}$/.test(S.cleanPhone(co.telefono))) errs.push({ field: 'telefono', msg: 'Revisa tu teléfono: deben ser 10 dígitos (o déjalo vacío).' });
     if (!S.cfg.modalidades.some(function (m) { return m.id === co.modo; })) errs.push({ field: 'modo', msg: 'Elige el tipo de entrega.' });
     if (co.modo === 'domicilio') {
       if (S.cfg.zonasEnvio.length && !co.zona) errs.push({ field: 'zona', msg: 'Elige tu zona de entrega.' });
@@ -495,7 +496,7 @@
     const paid = co.pago === 'efectivo' && co.efectivo !== '' && isFinite(U.num(co.efectivo, NaN)) ? U.num(co.efectivo) : 0;
     return {
       folio: '', num: 0, ts: d.getTime(), creado: d.toISOString(), fecha: st.fecha, dia: st.dia, hora: st.hora,
-      cliente: { nombre: co.nombre.trim().slice(0, 60), telefono: S.cleanPhone(co.telefono) },
+      cliente: { nombre: co.nombre.trim().slice(0, 60), telefono: co.sinTelefono ? '' : S.cleanPhone(co.telefono) },
       entrega: co.modo, entregaNombre: mode ? mode.nombre : co.modo,
       direccion: co.modo === 'domicilio' ? co.calle.trim() : '', referencias: co.modo === 'domicilio' ? co.refs.trim() : '',
       zona: t.zone ? t.zone.nombre : '',
@@ -513,7 +514,7 @@
     L.push(o.fecha + ' · ' + o.hora.slice(0, 5));
     L.push('');
     L.push('*Cliente:* ' + o.cliente.nombre);
-    L.push('*Teléfono:* ' + o.cliente.telefono);
+    L.push('*Teléfono:* ' + (o.cliente.telefono || 'No registrado (responder por este chat)'));
     L.push('*Entrega:* ' + o.entregaNombre);
     if (o.entrega === 'domicilio') {
       if (o.zona) L.push('*Zona:* ' + o.zona);

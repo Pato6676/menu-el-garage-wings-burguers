@@ -548,6 +548,18 @@ label.btn { cursor: pointer; }
 .done .btn--block { margin-top: 4px; }
 .btn--secondary-wa { color: var(--c-muted); }
 
+.optout { display: flex; align-items: center; gap: 10px; margin-top: 10px; cursor: pointer; color: var(--c-muted); font-size: 0.86rem; user-select: none; }
+.optout__input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.optout__box { flex: none; width: 20px; height: 20px; border-radius: 6px; border: 1px solid var(--c-line-2); display: grid; place-items: center; transition: background 0.2s var(--ease), border-color 0.2s var(--ease); }
+.optout__box .ico { width: 14px; height: 14px; opacity: 0; transition: opacity 0.2s var(--ease); }
+.optout__input:checked + .optout__box { background: var(--c-primary); border-color: var(--c-primary); color: #fff; }
+.optout__input:checked + .optout__box .ico { opacity: 1; }
+.optout__input:focus-visible + .optout__box { outline: 2px solid var(--c-primary); outline-offset: 2px; }
+.field--off { opacity: 0.45; }
+.field--off .input { cursor: not-allowed; }
+.order__notel { display: inline-flex; align-items: center; gap: 6px; color: var(--c-faint); font-size: 0.82rem; font-style: italic; }
+.order__notel .ico { width: 16px; height: 16px; }
+
 /* ---------- Panel: pestaña Pedidos ---------- */
 .tab { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 .tab__badge { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--c-primary); color: #fff; font-size: 0.72rem; font-weight: 600; display: inline-grid; place-items: center; line-height: 1; }

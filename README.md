@@ -42,7 +42,9 @@ Los grupos `unica` / `multiple` suman un costo **extra** (ej. `Carne extra: 25`)
 ## Pedidos en vivo (Firebase)
 
 **Cómo fluye un pedido**
-1. El cliente llena Nombre, Teléfono/WhatsApp (10 dígitos), Tipo de entrega y Método de pago.
+1. El cliente llena Nombre, Tipo de entrega y Método de pago. El Teléfono/WhatsApp es **opcional** (si lo escribe
+   se valida a 10 dígitos; puede marcar «Prefiero no dejar mi número de teléfono»). En el panel, esos pedidos dicen
+   «Sin teléfono registrado» y no muestran «Abrir chat con cliente».
 2. Al confirmar, el pedido se guarda en `PEDIDOS_CLOUD_URL/PEDIDOS_NODO/<id>.json` con folio consecutivo
    (`#001`, `#002`… contador atómico en `pedidos_el_garage/_folio`), fecha y hora de Monterrey, platillos con tamaño,
    salsas y notas, total y estado `Pendiente`.

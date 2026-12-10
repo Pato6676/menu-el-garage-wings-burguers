@@ -133,8 +133,9 @@ async function run(browser, name, ctxOpts, base) {
   ok(await page.locator('.cart .form-error').isVisible(), 'valida nombre/teléfono/dirección antes de enviar');
   await page.fill('#f-nombre', 'Juan Pérez');
   await page.fill('#f-telefono', '12345');
+  ok((await page.locator('label.field:has(#f-telefono) .field__label').innerText()) === 'Teléfono / WhatsApp (Opcional)', 'teléfono marcado como opcional');
   await page.click('.cart .btn--send');
-  ok((await page.locator('.cart .form-error').innerText()).includes('10 dígitos'), 'teléfono exige 10 dígitos');
+  ok((await page.locator('.cart .form-error').innerText()).includes('10 dígitos'), 'si escribe teléfono, exige 10 dígitos');
   await page.fill('#f-telefono', '81 1234 5678');
   await page.fill('#f-calle', 'Calle Luna 12, Col. Centro, Apodaca');
   await page.fill('#f-refs', 'Portón negro');
@@ -169,6 +170,8 @@ async function run(browser, name, ctxOpts, base) {
   ok(await page.inputValue('#f-nombre') === 'Juan Pérez' && await page.inputValue('#f-telefono') === '8112345678', 'datos del cliente se recuerdan');
   await page.locator('.choice:has-text("Recoger en local")').click();
   await page.locator('.choice:has-text("Efectivo")').click();
+  await page.click('.optout');
+  ok(await page.locator('#f-telefono').isDisabled() && await page.inputValue('#f-telefono') === '', '«Prefiero no dejar mi número» limpia y deshabilita el teléfono');
   ok((await page.locator('.cart .btn--send').innerText()) === 'Confirmar pedido' && await page.locator('.flow-note--wa').count() === 0, 'recoger + efectivo no requiere WhatsApp');
   await page.click('.cart .btn--send');
   await page.waitForSelector('.done__folio');
@@ -176,7 +179,7 @@ async function run(browser, name, ctxOpts, base) {
   ok(await page.locator('.done__msg').innerText() === 'Tu pedido ya entró a cocina. No necesitas enviar mensaje, pasa a recogerlo en el tiempo indicado', 'mensaje «Tu pedido ya entró a cocina…»');
   ok((await page.evaluate(() => window.__wa)).length === 1, 'no se abre WhatsApp automáticamente');
   ok(/^https:\/\/wa\.me\/528111859557\?text=/.test(await page.locator('.btn--secondary-wa').getAttribute('href')), 'botón secundario opcional de WhatsApp');
-  ok(orders(fb).length === 2 && orders(fb)[1].entrega === 'recoger', 'segundo pedido en Firebase');
+  ok(orders(fb).length === 2 && orders(fb)[1].entrega === 'recoger' && orders(fb)[1].cliente.telefono === '', 'segundo pedido en Firebase sin teléfono (sin error de validación)');
   await page.waitForTimeout(450);
   await page.screenshot({ path: path.join(OUT, name + '-3c-folio-cocina.png') });
   await page.click('.sheet--done .btn--primary:has-text("Listo")');
@@ -199,6 +202,7 @@ async function run(browser, name, ctxOpts, base) {
   ok((await c1.innerText()).includes('Mango Habanero') && (await c1.innerText()).includes('Calle Luna 12'), 'tarjeta con detalle de piezas, salsas y dirección');
   const c2 = page.locator('.order:has(.order__folio:text-is("#002"))');
   ok(await c2.locator('.coord').count() === 0, 'recoger + efectivo sin caja de WhatsApp');
+  ok((await c2.locator('.order__notel').innerText()) === 'Sin teléfono registrado', 'tarjeta muestra «Sin teléfono registrado»');
   await page.waitForTimeout(450);
   await page.screenshot({ path: path.join(OUT, name + '-4a-pedidos.png') });
   await c1.locator('.seg__btn:has-text("En preparación")').click();
@@ -214,11 +218,12 @@ async function run(browser, name, ctxOpts, base) {
   // llega un pedido nuevo desde otro teléfono
   const beeps0 = await page.evaluate(() => window.__beeps);
   fb.db._folio = 3;
-  fb.db.pnuevo = { folio: '#003', num: 3, ts: Date.now(), fecha: '10/12/2026', dia: '2026-12-10', hora: '20:40:00', cliente: { nombre: 'Ana López', telefono: '8187654321' }, entrega: 'recoger', entregaNombre: 'Recoger en local', pago: 'transferencia', pagoNombre: 'Transferencia', items: [{ cantidad: 1, titulo: 'Hawaiana', nombre: 'Hawaiana', opciones: [], notas: '', total: 120 }], subtotal: 120, total: 120, estado: 'Pendiente', archivado: false };
+  fb.db.pnuevo = { folio: '#003', num: 3, ts: Date.now(), fecha: '10/12/2026', dia: '2026-12-10', hora: '20:40:00', cliente: { nombre: 'Ana López', telefono: '' }, entrega: 'recoger', entregaNombre: 'Recoger en local', pago: 'transferencia', pagoNombre: 'Transferencia', items: [{ cantidad: 1, titulo: 'Hawaiana', nombre: 'Hawaiana', opciones: [], notas: '', total: 120 }], subtotal: 120, total: 120, estado: 'Pendiente', archivado: false };
   await page.waitForSelector('.order--new', { timeout: 8000 }).then(() => ok(true, 'pedido nuevo aparece solo (consulta cada 5 s)'), () => ok(false, 'pedido nuevo aparece solo'));
   ok(await page.evaluate(() => window.__beeps) > beeps0, 'aviso sonoro con Web Audio API');
   ok((await page.locator('.tab__badge').innerText()) === '1', 'contador de pendientes se actualiza');
-  ok((await page.locator('.order--new .coord').innerText()).includes('la transferencia'), 'transferencia muestra caja de coordinación');
+  ok((await page.locator('.order--new .coord').innerText()).includes('abrirá WhatsApp hacia el negocio') && (await page.locator('.order--new .coord').innerText()).includes('la transferencia'), 'sin teléfono: aviso de que el cliente escribirá al negocio');
+  ok(await page.locator('.order--new .coord a').count() === 0, 'sin teléfono: no hay botón «Abrir chat con cliente»');
   await page.waitForTimeout(3200);
   await page.screenshot({ path: path.join(OUT, name + '-4b-nuevo.png') });
   await page.click('.orders__filters .chip[data-filter="entregados"]');

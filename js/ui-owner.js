@@ -240,7 +240,8 @@
 
   function orderCard(o) {
     const isNew = !!live.fresh[o.id];
-    const tel = String((o.cliente && o.cliente.telefono) || '').replace(/\D/g, '');
+    let tel = String((o.cliente && o.cliente.telefono) || '').replace(/\D/g, '');
+    if (tel.length !== 10) tel = ''; // solo teléfonos válidos de 10 dígitos
     const needsWa = o.entrega === 'domicilio' || o.pago === 'transferencia';
     const what = [];
     if (o.entrega === 'domicilio') what.push('la entrega');
@@ -254,7 +255,8 @@
       ),
       h('div', { class: 'order__client' },
         h('strong', { text: (o.cliente && o.cliente.nombre) || 'Cliente' }),
-        tel ? h('a', { class: 'order__tel', href: 'tel:+52' + tel }, U.icon('phone'), h('span', { class: 'num', text: fmtPhone(tel) })) : null
+        tel ? h('a', { class: 'order__tel', href: 'tel:+52' + tel }, U.icon('phone'), h('span', { class: 'num', text: fmtPhone(tel) }))
+          : h('span', { class: 'order__notel' }, U.icon('phone'), h('span', { text: 'Sin teléfono registrado' }))
       ),
       h('div', { class: 'order__tags' },
         h('span', { class: 'tag tag--' + (o.entrega === 'domicilio' ? 'hot' : 'plain'), text: o.entregaNombre || o.entrega }),
@@ -271,7 +273,9 @@
       o.comentarios ? h('p', { class: 'order__note', text: 'Comentarios: ' + o.comentarios }) : null,
       h('div', { class: 'order__total' }, h('span', { text: 'Total' }), h('strong', { class: 'num', text: U.money(o.total) + (o.envioPorConfirmar ? ' + envío' : '') })),
       needsWa ? h('div', { class: 'coord' },
-        h('p', null, U.icon('chat'), h('span', { text: 'El cliente te contactó por WhatsApp para ponerse de acuerdo con ' + what.join(' y ') + '.' })),
+        h('p', null, U.icon('chat'), h('span', { text: tel
+          ? 'El cliente te contactó por WhatsApp para ponerse de acuerdo con ' + what.join(' y ') + '.'
+          : 'El cliente no dejó teléfono: abrirá WhatsApp hacia el negocio para ponerse de acuerdo con ' + what.join(' y ') + '. Respóndele desde ese chat.' })),
         tel ? h('a', { class: 'btn btn--wa btn--sm', href: 'https://wa.me/52' + tel, target: '_blank', rel: 'noopener noreferrer' }, U.icon('chat'), h('span', { text: 'Abrir chat con cliente' })) : null
       ) : null,
       h('div', { class: 'seg', role: 'group', 'aria-label': 'Estado del pedido ' + o.folio },

@@ -73,9 +73,20 @@
 
     // ---- campos ----
     el.nombre = textInput('nombre', 'Nombre *', 'Ej. Juan Pérez', 'name', 60);
-    el.telefono = textInput('telefono', 'Teléfono / WhatsApp (10 dígitos) *', 'Ej. 81 1234 5678', 'tel', 16);
+    el.telefono = textInput('telefono', 'Teléfono / WhatsApp (Opcional)', 'Ej. 81 1234 5678', 'tel', 16);
     el.telefono.input.type = 'tel';
     el.telefono.input.setAttribute('inputmode', 'tel');
+    el.noTel = h('input', { type: 'checkbox', id: 'f-sin-telefono', class: 'optout__input' });
+    el.noTel.checked = !!co.sinTelefono;
+    el.noTelWrap = h('label', { class: 'optout', for: 'f-sin-telefono' }, el.noTel,
+      h('span', { class: 'optout__box', 'aria-hidden': 'true' }, U.icon('check')),
+      h('span', { class: 'optout__text', text: 'Prefiero no dejar mi número de teléfono' }));
+    function paintNoTel() {
+      el.telefono.input.disabled = !!co.sinTelefono;
+      el.telefono.wrap.classList.toggle('field--off', !!co.sinTelefono);
+      if (co.sinTelefono) { co.telefono = ''; el.telefono.input.value = ''; el.telefono.input.classList.remove('input--bad'); el.error.hidden = true; }
+    }
+    el.noTel.addEventListener('change', function () { co.sinTelefono = el.noTel.checked ? '1' : ''; paintNoTel(); S.saveCheckout(); });
     el.zona = h('select', { class: 'input', id: 'f-zona', 'aria-label': 'Zona de entrega' },
       h('option', { value: '', text: 'Elige tu zona…' }),
       cfg.zonasEnvio.map(function (z) { return h('option', { value: z.id, text: z.nombre + ' — ' + U.money(z.costo) }); })
@@ -121,6 +132,7 @@
     el.form.appendChild(h('h3', { class: 'cart__h', text: 'Tus datos' }));
     el.form.appendChild(el.nombre.wrap);
     el.form.appendChild(el.telefono.wrap);
+    el.form.appendChild(el.noTelWrap);
     el.form.appendChild(h('h3', { class: 'cart__h', text: 'Tipo de entrega' }));
     el.form.appendChild(el.modes);
     el.form.appendChild(el.domBox);
@@ -302,7 +314,7 @@
       const errs = S.validateCheckout();
       if (errs.length) { showError(errs[0].field, errs[0].msg); return; }
       if (!S.openStatus().open && !cfg.permitirPedidoCerrado) { showError('items', 'Estamos cerrados en este momento.'); return; }
-      co.telefono = S.cleanPhone(co.telefono);
+      co.telefono = co.sinTelefono ? '' : S.cleanPhone(co.telefono);
       S.saveCheckout();
       const order = S.buildOrder();
       sending = true;
@@ -334,6 +346,7 @@
     }
 
     // ---- montaje ----    // ---- montaje ----
+    paintNoTel();
     renderItems();
     el.domBox.hidden = co.modo !== 'domicilio';
     renderPays();

@@ -4,7 +4,7 @@
      así un cambio de SERVICIO_ACTIVO o de precios se aplica en la siguiente visita.
    - Resto (código, estilos, imágenes): "stale-while-revalidate".
    - Sube VERSION cuando cambies archivos del código para forzar la actualización completa. */
-const VERSION = 'garage-v3';
+const VERSION = 'garage-v4';
 const CACHE = 'menudirecto-' + VERSION;
 const SHELL = [
   './', 'index.html', 'config-servicio.js', 'config-menu.js', 'manifest.json', 'css/styles.css',
