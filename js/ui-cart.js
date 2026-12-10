@@ -216,16 +216,7 @@
       } else if (co.pago === 'transferencia' && pg.transferencia && !pg.transferencia.clabe) {
         el.payDetail.appendChild(h('p', { class: 'muted', text: 'Al confirmar te abrimos WhatsApp: ahí te compartimos los datos para transferir y nos envías tu comprobante.' }));
       } else if (co.pago === 'transferencia' && pg.transferencia) {
-        const t = pg.transferencia;
-        el.payDetail.appendChild(h('div', { class: 'bank' },
-          h('p', { class: 'bank__title', text: 'Datos para tu transferencia' }),
-          t.banco ? h('p', null, 'Banco: ', h('strong', { text: t.banco })) : null,
-          t.titular ? h('p', null, 'Titular: ', h('strong', { text: t.titular })) : null,
-          t.clabe ? h('p', null, 'CLABE: ', h('strong', { class: 'mono', text: t.clabe }), ' ',
-            h('button', { class: 'link-btn', type: 'button', text: 'Copiar', onClick: function () { U.copy(t.clabe).then(function () { U.toast('CLABE copiada'); }); } })) : null,
-          t.concepto ? h('p', null, 'Concepto: ', h('strong', { text: t.concepto })) : null,
-          h('p', { class: 'muted', text: 'Después de enviar tu pedido, manda tu comprobante por el mismo chat de WhatsApp.' })
-        ));
+        el.payDetail.appendChild(bankBox('Al confirmar te abrimos WhatsApp para que nos envíes tu comprobante.'));
       } else if (co.pago === 'tarjeta' && pg.tarjeta) {
         el.payDetail.appendChild(h('p', { class: 'muted', text: pg.tarjeta.nota || 'Pagas con tarjeta en la terminal del local.' }));
       }
@@ -364,6 +355,22 @@
     });
   };
 
+  /** Datos bancarios para transferencia (con botón para copiar la CLABE). */
+  function bankBox(note, folio) {
+    const t = S.cfg.pagos.transferencia || {};
+    if (!t.clabe) return null;
+    return h('div', { class: 'bank' },
+      h('p', { class: 'bank__title', text: 'Datos para tu transferencia' }),
+      t.banco ? h('p', null, 'Banco: ', h('strong', { text: t.banco })) : null,
+      t.titular ? h('p', null, 'Nombre: ', h('strong', { text: t.titular })) : null,
+      h('p', { class: 'bank__clabe' }, 'CLABE: ', h('strong', { class: 'mono num', text: t.clabe }),
+        h('button', { class: 'btn btn--ghost btn--sm', type: 'button', onClick: function () { U.copy(t.clabe).then(function () { U.toast('CLABE copiada'); }); } }, 'Copiar')),
+      folio ? h('p', null, 'Concepto: ', h('strong', { text: folio })) : (t.concepto ? h('p', null, 'Concepto: ', h('strong', { text: t.concepto })) : null),
+      note ? h('p', { class: 'muted', text: note }) : null
+    );
+  }
+  C.bankBox = bankBox;
+
   /* ------------------------------------------------------------------ */
   /* Confirmación del pedido                                             */
   /* ------------------------------------------------------------------ */
@@ -386,7 +393,8 @@
           ? 'No pudimos registrar tu pedido en línea. Envíalo por WhatsApp para que la cocina lo reciba' + (why.length ? ' y aprovecha para ' + why.join(' y ') : '') + '.'
           : 'Tu pedido ya está registrado. Para continuar necesitamos que por WhatsApp nos ayudes a ' + why.join(' y ') + '. Abrimos el chat con tu pedido y folio listos: solo presiona «Enviar».' })
       ) : null,
-      wa ? h('a', { class: 'btn btn--wa btn--block', href: url, target: '_blank', rel: 'noopener noreferrer' }, U.icon('chat'), h('span', { text: 'Abrir WhatsApp con mi pedido' })) : null,
+      o.pago === 'transferencia' ? bankBox('Transfiere el total y envíanos tu comprobante por WhatsApp para preparar tu pedido.', o.folio + ' · ' + o.cliente.nombre) : null,
+      wa ? h('a', { class: 'btn btn--wa btn--block', href: url, target: '_blank', rel: 'noopener noreferrer' }, U.icon('chat'), h('span', { text: o.pago === 'transferencia' ? 'Enviar comprobante por WhatsApp' : 'Abrir WhatsApp con mi pedido' })) : null,
       wa ? h('button', { class: 'link-btn', type: 'button', text: 'Copiar pedido', onClick: function () { U.copy(text).then(function () { U.toast('Pedido copiado'); }); } }) : null,
       !wa ? h('a', { class: 'btn btn--ghost btn--block btn--secondary-wa', href: url, target: '_blank', rel: 'noopener noreferrer' }, U.icon('chat'), h('span', { text: 'Enviar copia por WhatsApp (opcional)' })) : null,
       h('button', { class: 'btn btn--primary btn--block', type: 'button', text: 'Listo', onClick: function () { sheet.close(); } })

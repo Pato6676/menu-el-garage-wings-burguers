@@ -77,8 +77,10 @@ window.CONFIG_MENU = {
     transferencia: {
       activo: true,
       nombre: "Transferencia",
-      banco: "", titular: "", clabe: "",   // si van vacíos se comparten por WhatsApp
-      concepto: ""
+      banco: "Spin",
+      titular: "Cecilia Llanas",
+      clabe: "728969000070925554",
+      concepto: "Tu nombre y folio del pedido"
     },
     tarjeta: {
       activo: false,

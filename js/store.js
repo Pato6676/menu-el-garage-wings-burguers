@@ -534,6 +534,8 @@
     L.push('*TOTAL: ' + U.money(o.total) + (o.envioPorConfirmar ? ' + envío*' : '*'));
     L.push('');
     let pay = '*Pago:* ' + o.pagoNombre;
+    const tr = cfg.pagos.transferencia || {};
+    if (o.pago === 'transferencia' && tr.clabe) pay += '\n*Datos para transferir:* ' + [tr.banco, tr.titular, 'CLABE ' + tr.clabe].filter(Boolean).join(' · ');
     if (o.pago === 'efectivo') pay += o.pagaCon ? ' — paga con ' + U.money(o.pagaCon) + (o.envioPorConfirmar ? '' : ' (cambio: ' + U.money(o.cambio) + ')') : ' — pago exacto';
     L.push(pay);
     if (o.comentarios) L.push('*Comentarios:* ' + o.comentarios);

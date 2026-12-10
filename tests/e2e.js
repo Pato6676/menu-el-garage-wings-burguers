@@ -172,6 +172,9 @@ async function run(browser, name, ctxOpts, base) {
   await page.waitForSelector('.sheet--cart .line');
   ok(await page.inputValue('#f-nombre') === 'Juan Pérez' && await page.inputValue('#f-telefono') === '8112345678', 'datos del cliente se recuerdan');
   await page.locator('.choice:has-text("Recoger en local")').click();
+  await page.locator('.choice:has-text("Transferencia")').click();
+  const bank = await page.locator('.cart .bank').innerText();
+  ok(bank.includes('728969000070925554') && bank.includes('Cecilia Llanas') && bank.includes('Spin'), 'transferencia muestra CLABE, nombre y banco');
   await page.locator('.choice:has-text("Efectivo")').click();
   await page.click('.optout');
   ok(await page.locator('#f-telefono').isDisabled() && await page.inputValue('#f-telefono') === '', '«Prefiero no dejar mi número» limpia y deshabilita el teléfono');
