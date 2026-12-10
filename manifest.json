@@ -1,7 +1,7 @@
 {
   "name": "El Garage Alitas y Hamburguesas",
   "short_name": "El Garage",
-  "description": "Menú digital de El Garage Wings & Burgers con pedidos directos por WhatsApp.",
+  "description": "Menú digital de El Garage Alitas y Hamburguesas con pedidos directos por WhatsApp.",
   "lang": "es-MX",
   "start_url": "./index.html",
   "scope": "./",

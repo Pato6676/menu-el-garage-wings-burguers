@@ -88,6 +88,9 @@ async function run(browser, name, ctxOpts, base) {
   await page.screenshot({ path: path.join(OUT, name + '-1-inicio.png') });
   await page.screenshot({ path: path.join(OUT, name + '-1b-completo.png'), fullPage: true });
 
+  ok(await page.locator('.credit').getAttribute('href') === 'https://pato6676.github.io/portafolio-agencia-digital/' && await page.locator('.credit img[src="img/vldz-estudio.svg"]').count() === 1, 'logo de Vldz Estudio al final enlaza al portafolio');
+  await page.locator('.credit').scrollIntoViewIfNeeded(); await page.waitForTimeout(400);
+  await page.screenshot({ path: path.join(OUT, name + '-1c-credito.png') });
   // búsqueda
   await page.fill('.search__input', 'pizza hawaiana xyz'); await page.waitForTimeout(250);
   ok(await page.locator('.empty').count() === 1, 'búsqueda sin resultados muestra estado vacío');

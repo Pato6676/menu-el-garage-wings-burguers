@@ -1,5 +1,5 @@
 /* =====================================================================
-   El Garage · Wings & Burgers  ·  config-menu.js
+   El Garage Alitas y Hamburguesas  ·  config-menu.js
    ---------------------------------------------------------------------
    Datos del negocio, colores, horarios, WhatsApp y menú completo.
    El interruptor de la mensualidad vive aparte en config-servicio.js.
@@ -11,7 +11,7 @@ window.CONFIG_MENU = {
   negocio: {
     nombre: "El Garage Alitas y Hamburguesas",
     nombreCorto: "El Garage",
-    eslogan: "Wings & Burgers · Alitas, boneless, hamburguesas y tacos de sirlón",
+    eslogan: "Alitas, boneless, hamburguesas y tacos de sirlón",
     descripcion: "Alitas y boneless premium, hamburguesas en pan artesanal y tacos de sirlón al carbón. ¡Ah ta weno!",
     logo: "img/logo.png",
     banner: "",
