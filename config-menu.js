@@ -11,7 +11,7 @@ window.CONFIG_MENU = {
   negocio: {
     nombre: "El Garage Alitas y Hamburguesas",
     nombreCorto: "El Garage",
-    eslogan: "Alitas, boneless, hamburguesas y tacos de sirlón",
+    eslogan: "Alitas y Hamburguesas · Alitas, boneless, hamburguesas y tacos de sirlón",
     descripcion: "Alitas y boneless premium, hamburguesas en pan artesanal y tacos de sirlón al carbón. ¡Ah ta weno!",
     logo: "img/logo.png",
     banner: "",

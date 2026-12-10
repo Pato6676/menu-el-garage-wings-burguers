@@ -134,9 +134,9 @@
         h('button', { class: 'link-btn link-btn--quiet', type: 'button', onClick: function () { MD.ownerUI.open(); }, text: 'Acceso dueño' })
       ),
       h('a', { class: 'credit', href: 'https://pato6676.github.io/portafolio-agencia-digital/', target: '_blank', rel: 'noopener', 'aria-label': 'Menú digital creado por Vldz Estudio. Ver portafolio' },
-        h('span', { class: 'credit__label', text: 'Menú digital creado por' }),
-        h('span', { class: 'credit__plate' }, h('img', { class: 'credit__logo', src: 'img/vldz-estudio.svg', alt: 'Vldz Estudio', width: 112, height: 103, loading: 'lazy' })),
-        h('span', { class: 'credit__cta' }, 'Conoce nuestro trabajo', U.icon('arrow'))
+        h('span', { class: 'credit__label', text: 'Menú digital por' }),
+        h('span', { class: 'credit__plate' }, h('img', { class: 'credit__logo', src: 'img/vldz-estudio.svg', alt: 'Vldz Estudio', width: 32, height: 29, loading: 'lazy' })),
+        h('span', { class: 'credit__cta' }, U.icon('arrow'))
       )
     ));
 
