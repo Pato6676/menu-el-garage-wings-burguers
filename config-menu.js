@@ -58,10 +58,12 @@ window.CONFIG_MENU = {
 
   /* ---------- 5. MODALIDADES DE PEDIDO ---------- */
   modalidades: [
-    { id: "recoger",   nombre: "Recoger en el local", activo: true },
-    { id: "domicilio", nombre: "Envío a domicilio",   activo: true },
-    { id: "mesa",      nombre: "Comer en el local",   activo: true }
+    { id: "recoger",   nombre: "Recoger en local",    activo: true },
+    { id: "domicilio", nombre: "Envío a domicilio",   activo: true }
   ],
+
+  // Tiempo que se le indica al cliente para pasar a recoger su pedido.
+  tiempoRecoger: "20 a 30 minutos",
 
   /* ---------- 6. ENVÍO A DOMICILIO ----------
      Sin zonas configuradas: el costo de envío se confirma por WhatsApp.

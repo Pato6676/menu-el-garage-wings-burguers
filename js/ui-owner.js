@@ -1,4 +1,4 @@
-/* MenuDirecto QR · ui-owner.js — Modo Dueño: PIN, editor de menú, generador de QR, respaldo JSON */
+/* El Garage · ui-owner.js — Modo Dueño: PIN, pedidos en vivo, editor de menú, generador de QR y envío de cambios */
 (function () {
   'use strict';
   const MD = (window.MD = window.MD || {});
@@ -62,40 +62,281 @@
   /* ------------------------------------------------------------------ */
   function openPanel() {
     const tabs = [
+      { id: 'pedidos', label: 'Pedidos', render: renderOrdersTab },
       { id: 'menu', label: 'Menú', render: renderMenuTab },
       { id: 'qr', label: 'Código QR', render: renderQrTab },
       { id: 'datos', label: 'Enviar cambios', render: renderDataTab }
     ];
     const tabBar = h('div', { class: 'tabs', role: 'tablist' });
     const view = h('div', { class: 'owner__view', role: 'tabpanel' });
-    let current = U.session.get('ownerTab', 'menu');
-    if (!tabs.some(function (t) { return t.id === current; })) current = 'menu';
+    let current = 'pedidos'; // la pestaña principal siempre es Pedidos
 
     function show(id) {
       current = id;
-      U.session.set('ownerTab', id);
       tabBar.querySelectorAll('button').forEach(function (b) {
         const on = b.dataset.tab === id;
         b.classList.toggle('tab--on', on);
         b.setAttribute('aria-selected', on ? 'true' : 'false');
       });
+      live.view = null;
       U.clear(view);
       tabs.filter(function (t) { return t.id === id; })[0].render(view);
     }
     tabs.forEach(function (t) {
-      tabBar.appendChild(h('button', { class: 'tab', type: 'button', role: 'tab', dataset: { tab: t.id }, text: t.label, onClick: function () { show(t.id); } }));
+      const btn = h('button', { class: 'tab', type: 'button', role: 'tab', dataset: { tab: t.id }, onClick: function () { show(t.id); } }, h('span', { text: t.label }));
+      if (t.id === 'pedidos') { live.badge = h('span', { class: 'tab__badge num', hidden: true }); btn.appendChild(live.badge); }
+      tabBar.appendChild(btn);
     });
 
-    const content = h('div', { class: 'owner' },
-      h('p', { class: 'owner__note' }, 'Sesión de dueño activa. Lo que cambies aquí se guarda en ', h('strong', { text: 'este dispositivo' }), '. Para que lo vean todos tus clientes, ve a «Enviar cambios» y mándalo a Vldz Estudio.'),
-      tabBar, view
-    );
+    const content = h('div', { class: 'owner' }, tabBar, view);
     panel = U.openSheet({
       title: 'Panel del dueño · ' + (S.cfg.negocio.nombreCorto || S.cfg.negocio.nombre || ''), content: content, className: 'sheet--owner',
-      onClose: function () { panel = null; }
+      onClose: function () { panel = null; stopLive(); }
     });
     panel.refresh = function () { show(current); };
+    unlockAudio();
     show(current);
+    startLive();
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Pestaña Pedidos (en vivo)                                           */
+  /* ------------------------------------------------------------------ */
+  const POLL_MS = 5000;
+  const live = { list: [], filter: 'pendientes', timer: null, tick: null, seen: null, offline: false, at: 0, loaded: false, loading: false, view: null, badge: null, sig: '', fresh: {}, audio: null };
+  const P = MD.pedidos;
+
+  function startLive() {
+    if (live.timer) clearInterval(live.timer);
+    if (live.tick) clearInterval(live.tick);
+    pollOrders();
+    live.timer = setInterval(pollOrders, POLL_MS);
+    live.tick = setInterval(paintLiveHead, 1000);
+  }
+  function stopLive() {
+    if (live.timer) clearInterval(live.timer);
+    if (live.tick) clearInterval(live.tick);
+    live.timer = live.tick = null;
+    live.view = null; live.seen = null; live.loaded = false; live.sig = '';
+  }
+
+  function pollOrders() {
+    if (live.loading) return;
+    live.loading = true;
+    P.flush();
+    P.list().then(function (res) {
+      live.loading = false;
+      if (!panel) return;
+      live.offline = res.offline;
+      if (!res.offline) live.at = res.at; else if (!live.at) live.at = res.at;
+      const list = res.list;
+      if (live.seen === null) {
+        live.seen = {};
+        list.forEach(function (o) { live.seen[o.id] = true; });
+      } else {
+        const fresh = list.filter(function (o) { return !live.seen[o.id] && o.estado === 'Pendiente' && !o.archivado; });
+        list.forEach(function (o) { live.seen[o.id] = true; });
+        if (fresh.length) {
+          fresh.forEach(function (o) { live.fresh[o.id] = true; });
+          chime();
+          U.toast(fresh.length === 1 ? 'Nuevo pedido ' + fresh[0].folio + ' · ' + fresh[0].cliente.nombre : fresh.length + ' pedidos nuevos');
+        }
+      }
+      live.list = list;
+      live.loaded = true;
+      paintBadge();
+      paintLiveHead();
+      if (live.view) renderOrderList();
+    }, function () { live.loading = false; });
+  }
+
+  function pendingCount() { return live.list.filter(function (o) { return o.estado === 'Pendiente' && !o.archivado; }).length; }
+  function paintBadge() {
+    if (!live.badge) return;
+    const n = pendingCount();
+    live.badge.hidden = n === 0;
+    live.badge.textContent = String(n);
+    live.badge.setAttribute('aria-label', n + ' pedidos pendientes');
+  }
+
+  function ago(ms) {
+    const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
+    if (s < 60) return 'hace ' + s + ' s';
+    const m = Math.round(s / 60);
+    return m < 60 ? 'hace ' + m + ' min' : 'hace ' + Math.round(m / 60) + ' h';
+  }
+
+  function paintLiveHead() {
+    const v = live.view;
+    if (!v || !v.liveEl) return;
+    v.liveEl.className = 'live' + (live.offline ? ' live--off' : live.loaded ? ' live--on' : '');
+    v.liveText.textContent = !live.loaded ? 'Conectando…' : live.offline
+      ? 'Sin conexión · ' + (live.at ? 'última copia ' + ago(live.at) : 'reintentando')
+      : 'En vivo · actualizado ' + ago(live.at);
+    v.pendNum.textContent = String(pendingCount());
+  }
+
+  function renderOrdersTab(view) {
+    live.view = view;
+    live.sig = '';
+    view.liveText = h('span', { class: 'live__text' });
+    view.liveEl = h('div', { class: 'live', role: 'status', 'aria-live': 'polite' }, h('span', { class: 'live__dot' }), view.liveText);
+    view.pendNum = h('strong', { class: 'orders__count num' });
+    view.filters = h('div', { class: 'chips chips--wrap orders__filters', role: 'group', 'aria-label': 'Filtrar pedidos' });
+    view.list = h('div', { class: 'orders__list' });
+    view.archiveBtn = h('button', { class: 'btn btn--ghost btn--sm orders__archive', type: 'button', onClick: archiveDelivered }, U.icon('archive'), h('span', { text: 'Archivar entregados de hoy' }));
+    view.appendChild(h('div', { class: 'orders__head' },
+      h('div', { class: 'orders__kpi' }, view.pendNum, h('span', { text: 'pendientes' })),
+      h('div', { class: 'orders__side' }, view.liveEl,
+        h('button', { class: 'link-btn', type: 'button', text: 'Probar sonido', onClick: function () { unlockAudio(); chime(); } }))
+    ));
+    view.appendChild(view.filters);
+    view.appendChild(view.list);
+    view.appendChild(h('div', { class: 'orders__tools' }, view.archiveBtn));
+    paintLiveHead();
+    renderOrderList();
+  }
+
+  function visible() {
+    return live.list.filter(function (o) {
+      if (o.archivado) return false;
+      if (live.filter === 'pendientes') return o.estado !== 'Entregado';
+      if (live.filter === 'entregados') return o.estado === 'Entregado';
+      return true;
+    });
+  }
+
+  function renderOrderList(force) {
+    const v = live.view;
+    if (!v) return;
+    const items = visible();
+    const sig = live.filter + '|' + live.loaded + '|' + live.list.map(function (o) { return o.id + ':' + o.estado + ':' + (o.archivado ? 1 : 0) + ':' + (live.fresh[o.id] ? 1 : 0); }).join(',');
+    if (!force && sig === live.sig) return;
+    live.sig = sig;
+
+    const active = live.list.filter(function (o) { return !o.archivado && o.estado !== 'Entregado'; }).length;
+    const done = live.list.filter(function (o) { return !o.archivado && o.estado === 'Entregado'; }).length;
+    const all = live.list.filter(function (o) { return !o.archivado; }).length;
+    U.clear(v.filters);
+    [['pendientes', 'Pendientes', active], ['entregados', 'Entregados', done], ['todos', 'Todos', all]].forEach(function (f) {
+      v.filters.appendChild(h('button', { class: 'chip' + (live.filter === f[0] ? ' chip--on' : ''), type: 'button', 'aria-pressed': live.filter === f[0] ? 'true' : 'false', dataset: { filter: f[0] },
+        onClick: function () { live.filter = f[0]; renderOrderList(true); } }, f[1] + ' ', h('span', { class: 'num', text: '(' + f[2] + ')' })));
+    });
+    v.archiveBtn.hidden = done === 0;
+
+    const sc = panel ? panel.body.scrollTop : 0;
+    U.clear(v.list);
+    if (!live.loaded) v.list.appendChild(h('p', { class: 'orders__empty muted', text: 'Cargando pedidos…' }));
+    else if (!items.length) v.list.appendChild(h('div', { class: 'orders__empty' },
+      U.icon('bag'),
+      h('p', { text: live.filter === 'pendientes' ? 'Sin pedidos pendientes. Los nuevos aparecerán aquí solos y sonará un aviso.' : live.filter === 'entregados' ? 'Aún no hay pedidos entregados.' : 'Todavía no hay pedidos.' })
+    ));
+    else items.forEach(function (o) { v.list.appendChild(orderCard(o)); });
+    if (panel) panel.body.scrollTop = sc;
+  }
+
+  function fmtPhone(t) { t = String(t || ''); return t.length === 10 ? t.slice(0, 2) + ' ' + t.slice(2, 6) + ' ' + t.slice(6) : t; }
+  function stateClass(e) { return e === 'Entregado' ? 'entregado' : e === 'En preparación' ? 'preparacion' : 'pendiente'; }
+
+  function orderCard(o) {
+    const isNew = !!live.fresh[o.id];
+    const tel = String((o.cliente && o.cliente.telefono) || '').replace(/\D/g, '');
+    const needsWa = o.entrega === 'domicilio' || o.pago === 'transferencia';
+    const what = [];
+    if (o.entrega === 'domicilio') what.push('la entrega');
+    if (o.pago === 'transferencia') what.push('la transferencia');
+    const items = Array.isArray(o.items) ? o.items : [];
+    const card = h('article', { class: 'order order--' + stateClass(o.estado) + (isNew ? ' order--new' : ''), dataset: { id: o.id }, 'aria-label': 'Pedido ' + o.folio },
+      h('header', { class: 'order__head' },
+        h('span', { class: 'order__folio num', text: o.folio }),
+        h('span', { class: 'order__time' }, U.icon('clock'), h('span', { class: 'num', text: String(o.hora || '').slice(0, 5) + (o.fecha ? ' · ' + String(o.fecha).slice(0, 5) : '') })),
+        h('span', { class: 'order__state', text: o.estado })
+      ),
+      h('div', { class: 'order__client' },
+        h('strong', { text: (o.cliente && o.cliente.nombre) || 'Cliente' }),
+        tel ? h('a', { class: 'order__tel', href: 'tel:+52' + tel }, U.icon('phone'), h('span', { class: 'num', text: fmtPhone(tel) })) : null
+      ),
+      h('div', { class: 'order__tags' },
+        h('span', { class: 'tag tag--' + (o.entrega === 'domicilio' ? 'hot' : 'plain'), text: o.entregaNombre || o.entrega }),
+        h('span', { class: 'tag tag--' + (o.pago === 'transferencia' ? 'hot' : 'plain'), text: (o.pagoNombre || o.pago) + (o.pago === 'efectivo' ? (o.pagaCon ? ' · paga con ' + U.money(o.pagaCon) + (o.cambio ? ' (cambio ' + U.money(o.cambio) + ')' : '') : ' · exacto') : '') })
+      ),
+      o.entrega === 'domicilio' && o.direccion ? h('p', { class: 'order__addr' }, U.icon('pin'), h('span', { text: o.direccion + (o.referencias ? ' · ' + o.referencias : '') })) : null,
+      h('ul', { class: 'order__items' }, items.map(function (it) {
+        return h('li', null,
+          h('div', { class: 'order__line' }, h('span', { text: it.cantidad + ' × ' + (it.titulo || it.nombre) }), h('span', { class: 'num', text: U.money(it.total) })),
+          (Array.isArray(it.opciones) ? it.opciones : []).map(function (g) { return h('div', { class: 'order__opt', text: g.titulo + ': ' + (Array.isArray(g.items) ? g.items.join(', ') : '') }); }),
+          it.notas ? h('div', { class: 'order__opt order__opt--note', text: 'Nota: ' + it.notas }) : null
+        );
+      })),
+      o.comentarios ? h('p', { class: 'order__note', text: 'Comentarios: ' + o.comentarios }) : null,
+      h('div', { class: 'order__total' }, h('span', { text: 'Total' }), h('strong', { class: 'num', text: U.money(o.total) + (o.envioPorConfirmar ? ' + envío' : '') })),
+      needsWa ? h('div', { class: 'coord' },
+        h('p', null, U.icon('chat'), h('span', { text: 'El cliente te contactó por WhatsApp para ponerse de acuerdo con ' + what.join(' y ') + '.' })),
+        tel ? h('a', { class: 'btn btn--wa btn--sm', href: 'https://wa.me/52' + tel, target: '_blank', rel: 'noopener noreferrer' }, U.icon('chat'), h('span', { text: 'Abrir chat con cliente' })) : null
+      ) : null,
+      h('div', { class: 'seg', role: 'group', 'aria-label': 'Estado del pedido ' + o.folio },
+        P.ESTADOS.map(function (e) {
+          return h('button', { class: 'seg__btn seg__btn--' + stateClass(e) + (o.estado === e ? ' seg__btn--on' : ''), type: 'button', 'aria-pressed': o.estado === e ? 'true' : 'false', text: e,
+            onClick: function () { changeState(o, e); } });
+        })
+      )
+    );
+    return card;
+  }
+
+  function changeState(o, estado) {
+    if (o.estado === estado) return;
+    const prev = o.estado;
+    o.estado = estado;
+    delete live.fresh[o.id];
+    paintBadge(); paintLiveHead(); renderOrderList(true);
+    P.setEstado(o.id, estado).then(function () {
+      U.toast(o.folio + ' · ' + estado);
+    }, function () {
+      o.estado = prev;
+      paintBadge(); paintLiveHead(); renderOrderList(true);
+      U.toast('No se pudo actualizar ' + o.folio + '. Revisa tu conexión.', 'error');
+    });
+  }
+
+  function archiveDelivered() {
+    const list = live.list.filter(function (o) { return o.estado === 'Entregado' && !o.archivado; });
+    if (!list.length) return;
+    U.confirmDialog('¿Archivar ' + list.length + (list.length === 1 ? ' pedido entregado' : ' pedidos entregados') + '? Dejarán de verse en el panel (siguen guardados en la base de datos).', 'Archivar', function () {
+      P.archiveDelivered(list).then(function (n) {
+        list.forEach(function (o) { o.archivado = true; });
+        paintBadge(); renderOrderList(true);
+        U.toast(n + (n === 1 ? ' pedido archivado' : ' pedidos archivados'));
+      }, function () { U.toast('No se pudo archivar. Revisa tu conexión.', 'error'); });
+    });
+  }
+
+  /* Aviso sonoro suave (Web Audio API, sin archivos de audio). */
+  function unlockAudio() {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!live.audio) live.audio = new AC();
+      if (live.audio.state === 'suspended') live.audio.resume();
+    } catch (e) { /* sin audio */ }
+  }
+  function chime() {
+    try {
+      unlockAudio();
+      const ctx = live.audio;
+      if (!ctx) return;
+      const t = ctx.currentTime + 0.02;
+      [[784, 0], [1175, 0.17]].forEach(function (n) {
+        const osc = ctx.createOscillator(), g = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(n[0], t + n[1]);
+        g.gain.setValueAtTime(0.0001, t + n[1]);
+        g.gain.exponentialRampToValueAtTime(0.16, t + n[1] + 0.03);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + n[1] + 0.6);
+        osc.connect(g); g.connect(ctx.destination);
+        osc.start(t + n[1]); osc.stop(t + n[1] + 0.65);
+      });
+    } catch (e) { /* sin audio */ }
   }
 
   function redrawKeepScroll(view, fn) {
@@ -109,6 +350,7 @@
   /* Pestaña Menú                                                        */
   /* ------------------------------------------------------------------ */
   function renderMenuTab(view) {
+    view.appendChild(h('p', { class: 'owner__note' }, 'Lo que cambies aquí se guarda en ', h('strong', { text: 'este dispositivo' }), '. Para que lo vean todos tus clientes, ve a «Enviar cambios» y mándalo a Vldz Estudio.'));
     const total = S.menu.productos.length, sold = S.menu.productos.filter(function (p) { return p.agotado; }).length;
     view.appendChild(h('div', { class: 'owner__bar' },
       h('p', { class: 'muted', text: total + ' platillos · ' + sold + ' agotados hoy · Toca «Disponible» para marcarlo como agotado.' }),

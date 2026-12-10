@@ -1,0 +1,138 @@
+/* El Garage · pedidos.js — pedidos en vivo con Firebase Realtime Database (API REST).
+   - Cada pedido se guarda en  ${PEDIDOS_CLOUD_URL}/${PEDIDOS_NODO}/<id>.json  con folio consecutivo (#001, #002…).
+   - El folio sale de un contador atómico en el servidor (${PEDIDOS_NODO}/_folio, incremento del lado de Firebase).
+   - Si falla la red, el pedido se guarda en este teléfono (localStorage) y se reintenta al volver la conexión. */
+(function () {
+  'use strict';
+  const MD = (window.MD = window.MD || {});
+  const U = MD.util;
+  const P = (MD.pedidos = {});
+
+  const sv = window.CONFIG_SERVICIO || {};
+  const BASE = String((typeof PEDIDOS_CLOUD_URL !== 'undefined' ? PEDIDOS_CLOUD_URL : sv.pedidosCloudUrl) || '').replace(/\/+$/, '');
+  const NODO = String((typeof PEDIDOS_NODO !== 'undefined' ? PEDIDOS_NODO : sv.pedidosNodo) || 'pedidos');
+  const TIMEOUT = 9000;
+
+  P.ESTADOS = ['Pendiente', 'En preparación', 'Entregado'];
+  P.enabled = !!BASE;
+  P.url = function (path) { return BASE + '/' + NODO + (path ? '/' + path : '') + '.json'; };
+
+  function request(method, path, body) {
+    if (!BASE) return Promise.reject(new Error('Sin base de datos configurada'));
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(function () { ctrl.abort(); }, TIMEOUT) : null;
+    const opts = { method: method, cache: 'no-store', signal: ctrl ? ctrl.signal : undefined };
+    if (body !== undefined) opts.body = JSON.stringify(body); // sin Content-Type: petición simple, sin preflight
+    return fetch(P.url(path), opts).then(function (res) {
+      if (timer) clearTimeout(timer);
+      if (!res.ok) { const e = new Error('Firebase respondió ' + res.status); e.status = res.status; throw e; }
+      return res.json();
+    }, function (err) { if (timer) clearTimeout(timer); throw err; });
+  }
+
+  function pad(n) { return '#' + String(n).padStart(3, '0'); }
+  P.folio = pad;
+
+  function newId(ts) { return 'p' + ts.toString(36) + Math.random().toString(36).slice(2, 6); }
+
+  /** Siguiente número de folio (contador atómico en Firebase). */
+  function nextNumber() {
+    return request('PUT', '_folio', { '.sv': { increment: 1 } }).then(function (n) {
+      if (typeof n === 'number') return n;
+      return request('GET', '_folio').then(function (v) { if (typeof v !== 'number') throw new Error('Folio inválido'); return v; });
+    }, function (err) {
+      if (!err.status || err.status === 401 || err.status === 403) throw err; // sin red o sin permiso
+      // Si el servidor no acepta el incremento, se lee y se escribe el contador.
+      return request('GET', '_folio').then(function (v) {
+        const n = (typeof v === 'number' ? v : 0) + 1;
+        return request('PUT', '_folio', n).then(function () { return n; });
+      });
+    });
+  }
+
+  function saveRemote(order) {
+    return nextNumber().then(function (n) {
+      order.num = n;
+      order.folio = pad(n);
+      order.id = order.id || newId(order.ts);
+      return request('PUT', encodeURIComponent(order.id), order).then(function () { return order; });
+    });
+  }
+
+  /* ---------------- respaldo local ---------------- */
+  function queue() { const q = U.storage.get('pedidosPorSubir', []); return Array.isArray(q) ? q : []; }
+  function setQueue(q) { if (q.length) U.storage.set('pedidosPorSubir', q); else U.storage.remove('pedidosPorSubir'); }
+  P.pendingUploads = function () { return queue().length; };
+
+  /** Guarda el pedido. Resuelve {order, offline:boolean}. */
+  P.create = function (order) {
+    order.id = newId(order.ts);
+    return saveRemote(order).then(function (o) {
+      U.storage.set('ultimoPedido', { id: o.id, folio: o.folio, ts: o.ts });
+      return { order: o, offline: false };
+    }, function (err) {
+      console.info('Pedido guardado en el teléfono (sin conexión con la nube):', err && err.message);
+      order.folio = 'L-' + String(order.ts).slice(-4);
+      order.provisional = true;
+      const q = queue(); q.push(order); setQueue(q.slice(-20));
+      return { order: order, offline: true };
+    });
+  };
+
+  /** Reintenta subir los pedidos que quedaron guardados sin conexión. */
+  let flushing = false;
+  P.flush = function () {
+    const q = queue();
+    if (flushing || !q.length || !BASE) return Promise.resolve(0);
+    flushing = true;
+    let sent = 0;
+    return q.reduce(function (chain, o) {
+      return chain.then(function () {
+        const copy = JSON.parse(JSON.stringify(o));
+        copy.folioProvisional = o.folio;
+        delete copy.provisional;
+        copy.comentarios = (copy.comentarios ? copy.comentarios + ' · ' : '') + 'Subido después (sin internet al pedir, folio provisional ' + o.folio + ')';
+        return saveRemote(copy).then(function () {
+          sent++;
+          setQueue(queue().filter(function (x) { return x.id !== o.id; }));
+        });
+      });
+    }, Promise.resolve()).catch(function () { /* se reintenta después */ }).then(function () { flushing = false; return sent; });
+  };
+
+  /* ---------------- panel del dueño ---------------- */
+  /** Lista de pedidos (más recientes primero). Usa la última copia si no hay red. */
+  P.list = function () {
+    return request('GET', '').then(function (data) {
+      const list = [];
+      Object.keys(data || {}).forEach(function (k) {
+        const o = data[k];
+        if (!o || typeof o !== 'object' || !o.folio) return;
+        o.id = k;
+        list.push(o);
+      });
+      list.sort(function (a, b) { return (b.num || 0) - (a.num || 0) || (b.ts || 0) - (a.ts || 0); });
+      U.storage.set('pedidosCache', { at: Date.now(), list: list.slice(0, 200) });
+      return { list: list, offline: false, at: Date.now() };
+    }, function () {
+      const c = U.storage.get('pedidosCache', null);
+      return { list: c && Array.isArray(c.list) ? c.list : [], offline: true, at: c ? c.at : 0 };
+    });
+  };
+
+  P.setEstado = function (id, estado) {
+    if (P.ESTADOS.indexOf(estado) < 0) return Promise.reject(new Error('Estado inválido'));
+    return request('PATCH', encodeURIComponent(id), { estado: estado, actualizado: Date.now() });
+  };
+
+  /** Archiva (oculta del panel) los pedidos entregados. */
+  P.archiveDelivered = function (orders) {
+    const patch = {};
+    orders.forEach(function (o) { if (o.estado === 'Entregado' && !o.archivado) patch[o.id + '/archivado'] = true; });
+    const n = Object.keys(patch).length;
+    if (!n) return Promise.resolve(0);
+    return request('PATCH', '', patch).then(function () { return n; });
+  };
+
+  window.addEventListener('online', function () { P.flush(); });
+})();

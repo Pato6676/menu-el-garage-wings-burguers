@@ -18,13 +18,45 @@ const server = http.createServer((req, res) => {
 let failures = 0;
 const CFG = (function () { const w = {}; new Function('window', fs.readFileSync(path.join(ROOT, 'config-menu.js'), 'utf8'))(w); return w.CONFIG_MENU; })();
 const TOTAL_PRODUCTS = CFG.productos.length, PIN = CFG.pinDueno, URL_PUBLICA = CFG.urlPublica;
+const FB = 'https://el-garage-pedidos-default-rtdb.firebaseio.com';
+const NODO = 'pedidos_el_garage';
+/* Firebase Realtime Database simulado (misma API REST): GET / PUT / PATCH, incremento atómico y multi-ruta. */
+function firebaseMock(state) {
+  return async route => {
+    const req = route.request(), m = req.method();
+    const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,PUT,PATCH,POST,DELETE,OPTIONS', 'Access-Control-Allow-Headers': '*', 'Content-Type': 'application/json' };
+    if (m === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    if (state.down) return route.abort('internetdisconnected');
+    const parts = new URL(req.url()).pathname.replace(/\.json$/, '').split('/').filter(Boolean).map(decodeURIComponent);
+    state.log.push(m + ' ' + parts.join('/'));
+    const db = state.db, node = parts[0];
+    if (node !== NODO) return route.fulfill({ status: 401, headers: cors, body: '{"error":"Permission denied"}' });
+    const body = req.postData() ? JSON.parse(req.postData()) : null;
+    let out = null;
+    if (parts.length === 1) {
+      if (m === 'GET') out = Object.keys(db).length ? db : null;
+      else if (m === 'PATCH') { Object.keys(body).forEach(k => { const [id, f] = k.split('/'); if (f) db[id][f] = body[k]; else db[id] = body[k]; }); out = body; }
+    } else {
+      const id = parts[1];
+      if (m === 'GET') out = db[id] === undefined ? null : db[id];
+      else if (m === 'PUT') { if (body && body['.sv']) { db[id] = (db[id] || 0) + body['.sv'].increment; out = db[id]; } else { db[id] = body; out = body; } }
+      else if (m === 'PATCH') { Object.assign(db[id], body); out = body; }
+    }
+    return route.fulfill({ status: 200, headers: cors, body: JSON.stringify(out) });
+  };
+}
+const orders = st => Object.keys(st.db).filter(k => k !== '_folio').map(k => Object.assign({ id: k }, st.db[k])).sort((a, b) => a.num - b.num);
+
 function ok(cond, msg) { if (cond) console.log('  ✔', msg); else { failures++; console.log('  ✘ FALLO:', msg); } }
 
 async function run(browser, name, ctxOpts, base) {
   console.log('\n== ' + name + ' ==');
   const ctx = await browser.newContext(ctxOpts);
+  const fb = { db: {}, log: [], down: false };
+  await ctx.route(FB + '/**', firebaseMock(fb));
   await ctx.addInitScript(() => {
-    window.__wa = [];
+    window.__wa = []; window.__beeps = 0;
+    if (window.AudioContext) { const o = AudioContext.prototype.createOscillator; AudioContext.prototype.createOscillator = function () { window.__beeps++; return o.call(this); }; }
     const orig = HTMLAnchorElement.prototype.click;
     HTMLAnchorElement.prototype.click = function () { if (/wa\.me/.test(this.href)) { window.__wa.push(this.href); return; } return orig.call(this); };
   });
@@ -94,36 +126,108 @@ async function run(browser, name, ctxOpts, base) {
   await page.waitForSelector('.sheet--cart .line');
   ok(await page.locator('.line').count() === 3, 'carrito tiene 3 líneas');
   ok(await page.locator('.line__name:has-text("Super Wings (9 piezas)")').count() === 1, 'línea muestra el tamaño');
-  ok(await page.locator('.choice').count() >= 3, 'modalidades recoger/domicilio/local');
+  ok(await page.locator('.choice:has-text("Recoger en local")').count() === 1 && await page.locator('.choice:has-text("Envío a domicilio")').count() === 1 && await page.locator('.choice:has-text("Comer en el local")').count() === 0, 'tipo de entrega: Recoger en local / Envío a domicilio');
+  ok(await page.locator('.choice:has-text("Efectivo")').count() === 1 && await page.locator('.choice:has-text("Transferencia")').count() === 1, 'método de pago: Efectivo / Transferencia');
   await page.locator('.choice:has-text("Envío a domicilio")').click();
-  await page.click('.cart .btn--wa');
-  ok(await page.locator('.cart .form-error').isVisible(), 'valida nombre/dirección antes de enviar');
+  await page.click('.cart .btn--send');
+  ok(await page.locator('.cart .form-error').isVisible(), 'valida nombre/teléfono/dirección antes de enviar');
   await page.fill('#f-nombre', 'Juan Pérez');
+  await page.fill('#f-telefono', '12345');
+  await page.click('.cart .btn--send');
+  ok((await page.locator('.cart .form-error').innerText()).includes('10 dígitos'), 'teléfono exige 10 dígitos');
+  await page.fill('#f-telefono', '81 1234 5678');
   await page.fill('#f-calle', 'Calle Luna 12, Col. Centro, Apodaca');
   await page.fill('#f-refs', 'Portón negro');
   await page.fill('#f-efectivo', '1000');
   const summary = await page.locator('.summary').innerText();
   ok(/Por confirmar/.test(summary) && /\$490/.test(summary), 'envío por confirmar y total $490: ' + summary.replace(/\s+/g, ' '));
+  ok((await page.locator('.cart .btn--send').innerText()).includes('WhatsApp') && await page.locator('.flow-note--wa').count() === 1, 'domicilio avisa que se confirma por WhatsApp');
   await page.screenshot({ path: path.join(OUT, name + '-3-carrito.png') });
-  await page.click('.cart .btn--wa');
-  await page.waitForSelector('.confirm__big');
+  await page.click('.cart .btn--send');
+  await page.waitForSelector('.done__folio');
+  ok(await page.locator('.done__folio').innerText() === '#001', 'folio consecutivo #001');
+  const o1 = orders(fb)[0];
+  ok(o1 && o1.folio === '#001' && o1.estado === 'Pendiente' && o1.cliente.nombre === 'Juan Pérez' && o1.cliente.telefono === '8112345678' && o1.total === 490 && o1.items.length === 3 && o1.entrega === 'domicilio' && o1.pago === 'efectivo' && /^\d{2}\/\d{2}\/\d{4}$/.test(o1.fecha) && /^\d{2}:\d{2}:\d{2}$/.test(o1.hora), 'pedido guardado en Firebase con folio, fecha, hora, cliente, total y estado Pendiente');
+  ok(o1 && o1.items.some(it => it.opciones.some(g => g.items.join().includes('Mango Habanero')) && it.notas.includes('extra crujientes')), 'Firebase guarda salsas y notas por platillo');
+  ok(await page.locator('.done__alert').isVisible(), 'aviso claro: confirmar por WhatsApp (ubicación)');
   const wa = await page.evaluate(() => window.__wa);
-  ok(wa.length === 1 && /^https:\/\/wa\.me\/528111859557\?text=/.test(wa[0]), 'pedido va al WhatsApp de pruebas 528111859557');
+  ok(wa.length === 1 && /^https:\/\/wa\.me\/528111859557\?text=/.test(wa[0]), 'domicilio abre WhatsApp del negocio (528111859557)');
   const msg = decodeURIComponent(wa[0].split('text=')[1]);
   console.log('--- mensaje ---\n' + msg + '\n---------------');
-  ok(msg.includes('Juan Pérez') && msg.includes('2 × Super Wings (9 piezas)') && msg.includes('Mango Habanero') && msg.includes('Carne extra') && msg.includes('TOTAL') && msg.includes('Envío a domicilio') && msg.includes('Efectivo'), 'ticket completo');
+  ok(msg.includes('#001') && msg.includes('Juan Pérez') && msg.includes('8112345678') && msg.includes('2 × Super Wings (9 piezas)') && msg.includes('Mango Habanero') && msg.includes('Carne extra') && msg.includes('TOTAL') && msg.includes('Envío a domicilio') && msg.includes('Efectivo') && msg.includes('ubicación'), 'resumen completo con folio');
   ok(msg.includes('extra crujientes <b>x</b>'), 'texto del cliente se conserva literal');
-  await page.click('.sheet--small .btn--primary:has-text("vaciar")');
+  await page.waitForTimeout(450);
+  await page.screenshot({ path: path.join(OUT, name + '-3b-folio-whatsapp.png') });
+  await page.click('.sheet--done .btn--primary:has-text("Listo")');
   await page.waitForTimeout(300);
-  ok(await page.locator('.cartbar').isHidden(), 'carrito se vacía tras confirmar envío');
+  ok(await page.locator('.cartbar').isHidden(), 'carrito se vacía al registrar el pedido');
+
+  // Recoger + Efectivo: entra directo a cocina, sin WhatsApp
+  await page.locator('.card:has-text("Papas Naturales") .card__add').click();
+  await page.click('.cartbar');
+  await page.waitForSelector('.sheet--cart .line');
+  ok(await page.inputValue('#f-nombre') === 'Juan Pérez' && await page.inputValue('#f-telefono') === '8112345678', 'datos del cliente se recuerdan');
+  await page.locator('.choice:has-text("Recoger en local")').click();
+  await page.locator('.choice:has-text("Efectivo")').click();
+  ok((await page.locator('.cart .btn--send').innerText()) === 'Confirmar pedido' && await page.locator('.flow-note--wa').count() === 0, 'recoger + efectivo no requiere WhatsApp');
+  await page.click('.cart .btn--send');
+  await page.waitForSelector('.done__folio');
+  ok(await page.locator('.done__folio').innerText() === '#002', 'folio consecutivo #002');
+  ok(await page.locator('.done__msg').innerText() === 'Tu pedido ya entró a cocina. No necesitas enviar mensaje, pasa a recogerlo en el tiempo indicado', 'mensaje «Tu pedido ya entró a cocina…»');
+  ok((await page.evaluate(() => window.__wa)).length === 1, 'no se abre WhatsApp automáticamente');
+  ok(/^https:\/\/wa\.me\/528111859557\?text=/.test(await page.locator('.btn--secondary-wa').getAttribute('href')), 'botón secundario opcional de WhatsApp');
+  ok(orders(fb).length === 2 && orders(fb)[1].entrega === 'recoger', 'segundo pedido en Firebase');
+  await page.waitForTimeout(450);
+  await page.screenshot({ path: path.join(OUT, name + '-3c-folio-cocina.png') });
+  await page.click('.sheet--done .btn--primary:has-text("Listo")');
+  await page.waitForTimeout(300);
 
   // Acceso dueño
   await page.click('.footer .link-btn:has-text("Acceso dueño")');
   await page.fill('.input--pin', '0000'); await page.waitForTimeout(200);
   ok(await page.locator('.sheet--small .form-error').isVisible(), 'PIN incorrecto rechazado');
   await page.fill('.input--pin', PIN);
+  await page.waitForSelector('.sheet--owner .order');
+  ok(true, 'PIN correcto abre el panel en «Pedidos»');
+  ok(await page.locator('.tab--on').innerText().then(t => t.startsWith('Pedidos')), 'Pedidos es la pestaña principal');
+  ok(await page.locator('.order').count() === 2 && (await page.locator('.tab__badge').innerText()) === '2', 'contador de pendientes (2)');
+  await page.waitForSelector('.live--on');
+  ok((await page.locator('.live').innerText()).includes('En vivo'), 'indicador visual en vivo');
+  const c1 = page.locator('.order:has(.order__folio:text-is("#001"))');
+  ok(await c1.locator('.coord').count() === 1 && (await c1.locator('.coord').innerText()).includes('El cliente te contactó por WhatsApp para ponerse de acuerdo con la entrega'), 'caja de coordinación por WhatsApp en domicilio');
+  ok(await c1.locator('.coord a').getAttribute('href') === 'https://wa.me/528112345678', 'botón «Abrir chat con cliente»');
+  ok((await c1.innerText()).includes('Mango Habanero') && (await c1.innerText()).includes('Calle Luna 12'), 'tarjeta con detalle de piezas, salsas y dirección');
+  const c2 = page.locator('.order:has(.order__folio:text-is("#002"))');
+  ok(await c2.locator('.coord').count() === 0, 'recoger + efectivo sin caja de WhatsApp');
+  await page.waitForTimeout(450);
+  await page.screenshot({ path: path.join(OUT, name + '-4a-pedidos.png') });
+  await c1.locator('.seg__btn:has-text("En preparación")').click();
+  await c2.locator('.seg__btn:has-text("Entregado")').click();
+  await page.waitForTimeout(300);
+  ok(orders(fb)[0].estado === 'En preparación' && orders(fb)[1].estado === 'Entregado', 'cambio de estado se guarda en Firebase');
+  ok(await page.locator('.order').count() === 1 && (await page.locator('.tab__badge').isHidden()), 'filtro Pendientes oculta entregados; contador en 0');
+  await page.click('.orders__filters .chip[data-filter="entregados"]');
+  ok(await page.locator('.order').count() === 1 && (await page.locator('.order__folio').innerText()) === '#002', 'filtro Entregados');
+  await page.click('.orders__filters .chip[data-filter="todos"]');
+  ok(await page.locator('.order').count() === 2, 'filtro Todos');
+  await page.click('.orders__filters .chip[data-filter="pendientes"]');
+  // llega un pedido nuevo desde otro teléfono
+  const beeps0 = await page.evaluate(() => window.__beeps);
+  fb.db._folio = 3;
+  fb.db.pnuevo = { folio: '#003', num: 3, ts: Date.now(), fecha: '10/12/2026', dia: '2026-12-10', hora: '20:40:00', cliente: { nombre: 'Ana López', telefono: '8187654321' }, entrega: 'recoger', entregaNombre: 'Recoger en local', pago: 'transferencia', pagoNombre: 'Transferencia', items: [{ cantidad: 1, titulo: 'Hawaiana', nombre: 'Hawaiana', opciones: [], notas: '', total: 120 }], subtotal: 120, total: 120, estado: 'Pendiente', archivado: false };
+  await page.waitForSelector('.order--new', { timeout: 8000 }).then(() => ok(true, 'pedido nuevo aparece solo (consulta cada 5 s)'), () => ok(false, 'pedido nuevo aparece solo'));
+  ok(await page.evaluate(() => window.__beeps) > beeps0, 'aviso sonoro con Web Audio API');
+  ok((await page.locator('.tab__badge').innerText()) === '1', 'contador de pendientes se actualiza');
+  ok((await page.locator('.order--new .coord').innerText()).includes('la transferencia'), 'transferencia muestra caja de coordinación');
+  await page.waitForTimeout(3200);
+  await page.screenshot({ path: path.join(OUT, name + '-4b-nuevo.png') });
+  await page.click('.orders__filters .chip[data-filter="entregados"]');
+  await page.click('.orders__archive');
+  await page.click('.sheet--small .btn--danger:has-text("Archivar")');
+  await page.waitForTimeout(300);
+  ok(fb.db[orders(fb)[1].id].archivado === true && await page.locator('.order').count() === 0, 'archivar entregados de hoy');
+  await page.click('.tab:has-text("Menú")');
   await page.waitForSelector('.sheet--owner .orow');
-  ok(true, 'PIN correcto abre el panel');
   const row = page.locator('.orow:has-text("Papas Naturales")');
   await row.locator('input[type=number]').fill('50'); await row.locator('input[type=number]').dispatchEvent('change');
   await page.locator('.orow:has-text("Tenders") .switch').click();
@@ -169,6 +273,20 @@ async function run(browser, name, ctxOpts, base) {
   ok(await page.locator('.orow').count() === TOTAL_PRODUCTS, 'restaurar vuelve al menú original');
   await page.keyboard.press('Escape');
   ok(await page.evaluate(() => window.__xss === undefined), 'sin XSS');
+  const gets0 = fb.log.length; await page.waitForTimeout(5600);
+  ok(fb.log.length === gets0, 'deja de consultar Firebase al cerrar el panel');
+
+  // sin conexión con Firebase: respaldo local + WhatsApp, y se sube después
+  fb.down = true;
+  await page.locator('.card:has-text("Papas Naturales") .card__add').click();
+  await page.click('.cartbar'); await page.waitForSelector('.sheet--cart .line');
+  await page.click('.cart .btn--send');
+  await page.waitForSelector('.done__folio');
+  ok((await page.locator('.done__label').textContent()).includes('provisional') && (await page.evaluate(() => window.__wa)).length === 3, 'sin red: folio provisional y se envía por WhatsApp');
+  ok(await page.evaluate(() => Object.keys(localStorage).some(k => k.includes('pedidosPorSubir'))), 'pedido respaldado en localStorage');
+  fb.down = false;
+  await page.reload(); await page.waitForSelector('.card'); await page.waitForTimeout(2500);
+  ok(orders(fb).some(o => o.folio === '#004' && o.folioProvisional), 'pedido respaldado se sube al volver la conexión (#004)');
 
   // persistencia
   await page.locator('.card:has-text("Papas Naturales") .card__add').click();
@@ -193,7 +311,8 @@ async function run(browser, name, ctxOpts, base) {
   await p2.screenshot({ path: path.join(OUT, name + '-7-pausado.png') });
   await ctx2.close();
 
-  const real = errors.filter(e => !/favicon|fonts\.(googleapis|gstatic)\.com/.test(e));
+  // (los fallos hacia Firebase son los simulados de la prueba sin conexión)
+  const real = errors.filter(e => !/favicon|fonts\.(googleapis|gstatic)\.com/.test(e) && !/^requestfailed: https:\/\/el-garage-pedidos/.test(e) && !/ERR_INTERNET_DISCONNECTED/.test(e));
   ok(real.length === 0, 'sin errores de consola/red' + (real.length ? ': ' + JSON.stringify(real) : ''));
   await ctx.close();
 }

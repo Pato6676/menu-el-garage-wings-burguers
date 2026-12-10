@@ -1,4 +1,4 @@
-/* MenuDirecto QR · ui-cart.js — barra de carrito, pedido, datos del cliente y envío por WhatsApp */
+/* El Garage · ui-cart.js — barra de carrito, pedido, datos del cliente y registro del pedido en vivo */
 (function () {
   'use strict';
   const MD = (window.MD = window.MD || {});
@@ -63,7 +63,7 @@
     root.appendChild(el.form);
 
     // ---- modalidad ----
-    el.modes = h('div', { class: 'choice-grid', role: 'radiogroup', 'aria-label': 'Modalidad del pedido' });
+    el.modes = h('div', { class: 'choice-grid', role: 'radiogroup', 'aria-label': 'Tipo de entrega' });
     cfg.modalidades.forEach(function (m) {
       const input = h('input', { type: 'radio', name: 'modo', value: m.id });
       input.checked = co.modo === m.id;
@@ -72,8 +72,10 @@
     });
 
     // ---- campos ----
-    el.nombre = textInput('nombre', 'Tu nombre *', 'Ej. Juan Pérez', 'name', 60);
-    el.mesa = textInput('mesa', 'Número de mesa o lugar (opcional)', 'Ej. Mesa 4', 'off', 30);
+    el.nombre = textInput('nombre', 'Nombre *', 'Ej. Juan Pérez', 'name', 60);
+    el.telefono = textInput('telefono', 'Teléfono / WhatsApp (10 dígitos) *', 'Ej. 81 1234 5678', 'tel', 16);
+    el.telefono.input.type = 'tel';
+    el.telefono.input.setAttribute('inputmode', 'tel');
     el.zona = h('select', { class: 'input', id: 'f-zona', 'aria-label': 'Zona de entrega' },
       h('option', { value: '', text: 'Elige tu zona…' }),
       cfg.zonasEnvio.map(function (z) { return h('option', { value: z.id, text: z.nombre + ' — ' + U.money(z.costo) }); })
@@ -83,7 +85,6 @@
     el.calle = textInput('calle', 'Dirección de entrega *', 'Calle, número, colonia', 'street-address', 160);
     el.refs = textInput('refs', 'Referencias (opcional)', 'Casa azul, entre calles…', 'off', 160);
 
-    el.mesaBox = h('div', { class: 'cart__block' }, field('Mesa', el.mesa.wrap));
     el.domBox = h('div', { class: 'cart__block' },
       cfg.zonasEnvio.length ? field('Zona de entrega *', el.zona) : h('p', { class: 'notice notice--info', text: 'El costo de envío depende de tu ubicación: te lo confirmamos por WhatsApp al recibir tu pedido.' }),
       el.calle.wrap, el.refs.wrap
@@ -111,23 +112,25 @@
     el.summary = h('dl', { class: 'summary' });
     el.notice = h('p', { class: 'notice', hidden: true });
     el.error = h('p', { class: 'form-error', role: 'alert', hidden: true });
-    el.send = h('button', { class: 'btn btn--wa btn--block', type: 'button', onClick: send }, 'Enviar pedido por WhatsApp');
+    el.flow = h('div', { class: 'flow-note' });
+    el.send = h('button', { class: 'btn btn--primary btn--block btn--send', type: 'button', onClick: send }, 'Confirmar pedido');
     el.clear = h('button', { class: 'link-btn link-btn--danger', type: 'button', text: 'Vaciar pedido', onClick: function () {
       U.confirmDialog('¿Quieres vaciar todo tu pedido?', 'Vaciar', function () { S.clearCart(); });
     } });
 
-    el.form.appendChild(h('h3', { class: 'cart__h', text: '¿Cómo lo quieres?' }));
-    el.form.appendChild(el.modes);
-    el.form.appendChild(el.mesaBox);
-    el.form.appendChild(el.domBox);
     el.form.appendChild(h('h3', { class: 'cart__h', text: 'Tus datos' }));
     el.form.appendChild(el.nombre.wrap);
-    el.form.appendChild(h('h3', { class: 'cart__h', text: 'Forma de pago' }));
+    el.form.appendChild(el.telefono.wrap);
+    el.form.appendChild(h('h3', { class: 'cart__h', text: 'Tipo de entrega' }));
+    el.form.appendChild(el.modes);
+    el.form.appendChild(el.domBox);
+    el.form.appendChild(h('h3', { class: 'cart__h', text: 'Método de pago' }));
     el.form.appendChild(el.pays);
     el.form.appendChild(el.payDetail);
     el.form.appendChild(field('Comentarios del pedido (opcional)', el.comentarios));
     el.form.appendChild(el.summary);
     el.form.appendChild(el.notice);
+    el.form.appendChild(el.flow);
     el.form.appendChild(el.error);
     el.form.appendChild(el.send);
     el.form.appendChild(h('div', { class: 'cart__tools' }, el.clear));
@@ -184,7 +187,7 @@
       list.forEach(function (p) {
         const input = h('input', { type: 'radio', name: 'pago', value: p.id });
         input.checked = co.pago === p.id;
-        input.addEventListener('change', function () { co.pago = p.id; S.saveCheckout(); renderPayDetail(); renderSummary(); });
+        input.addEventListener('change', function () { co.pago = p.id; S.saveCheckout(); renderPayDetail(); renderSummary(); renderFlow(); });
         el.pays.appendChild(h('label', { class: 'choice' }, input, h('span', { class: 'choice__label', text: p.nombre })));
       });
       renderPayDetail();
@@ -199,7 +202,7 @@
         el.payDetail.appendChild(el.cashHelp);
         renderCashHelp();
       } else if (co.pago === 'transferencia' && pg.transferencia && !pg.transferencia.clabe) {
-        el.payDetail.appendChild(h('p', { class: 'muted', text: 'Al recibir tu pedido te compartimos por WhatsApp los datos para transferir. Después envía tu comprobante por el mismo chat.' }));
+        el.payDetail.appendChild(h('p', { class: 'muted', text: 'Al confirmar te abrimos WhatsApp: ahí te compartimos los datos para transferir y nos envías tu comprobante.' }));
       } else if (co.pago === 'transferencia' && pg.transferencia) {
         const t = pg.transferencia;
         el.payDetail.appendChild(h('div', { class: 'bank' },
@@ -259,60 +262,83 @@
 
     function onModeChange() {
       S.saveCheckout();
-      el.mesaBox.hidden = co.modo !== 'mesa';
       el.domBox.hidden = co.modo !== 'domicilio';
       renderPays();
       renderSummary();
+      renderFlow();
+    }
+
+    /** Explica qué pasará al confirmar (cocina directa o confirmación por WhatsApp). */
+    function renderFlow() {
+      U.clear(el.flow);
+      const wa = S.needsWhatsapp({ entrega: co.modo, pago: co.pago });
+      const why = [];
+      if (co.modo === 'domicilio') why.push('tu ubicación');
+      if (co.pago === 'transferencia') why.push('tu comprobante de transferencia');
+      el.flow.className = 'flow-note' + (wa ? ' flow-note--wa' : '');
+      el.flow.appendChild(U.icon(wa ? 'chat' : 'check'));
+      el.flow.appendChild(h('p', { text: wa
+        ? 'Tu pedido entra al sistema con folio y después te abrimos WhatsApp para confirmar ' + why.join(' y ') + '.'
+        : 'Tu pedido entra directo a cocina con folio. No necesitas enviar mensaje.' }));
+      el.send.className = 'btn btn--block btn--send ' + (wa ? 'btn--wa' : 'btn--primary');
+      el.send.textContent = wa ? 'Confirmar y enviar por WhatsApp' : 'Confirmar pedido';
     }
 
     function showError(fieldKey, msg) {
       el.error.textContent = msg;
       el.error.hidden = false;
-      const target = { nombre: el.nombre.input, calle: el.calle.input, zona: el.zona, efectivo: el.cashInput }[fieldKey];
+      const target = { nombre: el.nombre.input, telefono: el.telefono.input, calle: el.calle.input, zona: el.zona, efectivo: el.cashInput }[fieldKey];
       if (target) { target.classList.add('input--bad'); target.focus({ preventScroll: true }); target.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
       else el.error.scrollIntoView({ block: 'center', behavior: 'smooth' });
     }
 
+    let sending = false;
     function send() {
+      if (sending) return;
       el.error.hidden = true;
-      [el.nombre.input, el.calle.input, el.zona, el.cashInput].forEach(function (i) { i.classList.remove('input--bad'); });
+      [el.nombre.input, el.telefono.input, el.calle.input, el.zona, el.cashInput].forEach(function (i) { i.classList.remove('input--bad'); });
       const unavailable = S.cart.filter(function (it) { const p = S.getProduct(it.id); return !p || p.agotado; })[0];
       if (unavailable) { showError('items', 'Hay productos agotados en tu pedido. Quítalos para continuar.'); return; }
       const errs = S.validateCheckout();
       if (errs.length) { showError(errs[0].field, errs[0].msg); return; }
       if (!S.openStatus().open && !cfg.permitirPedidoCerrado) { showError('items', 'Estamos cerrados en este momento.'); return; }
-      const text = S.buildMessage(), url = S.whatsappUrl(text);
+      co.telefono = S.cleanPhone(co.telefono);
+      S.saveCheckout();
+      const order = S.buildOrder();
+      sending = true;
+      const label = el.send.textContent;
+      el.send.disabled = true;
+      el.send.classList.add('btn--busy');
+      el.send.textContent = 'Registrando tu pedido…';
+      MD.pedidos.create(order).then(function (res) {
+        sending = false;
+        el.send.disabled = false;
+        el.send.classList.remove('btn--busy');
+        el.send.textContent = label;
+        const o = res.order;
+        const wa = S.needsWhatsapp(o) || res.offline;
+        const text = S.orderMessage(o), url = S.whatsappUrl(text);
+        if (wa) openLink(url);
+        S.clearCart();
+        co.efectivo = ''; co.comentarios = ''; S.saveCheckout();
+        if (cartSheet) cartSheet.close();
+        showDone(o, wa, url, text, res.offline);
+      });
+    }
+
+    function openLink(url) {
       const a = h('a', { href: url, target: '_blank', rel: 'noopener noreferrer' });
       document.body.appendChild(a);
       a.click();
       a.remove();
-      afterSend(text, url);
     }
 
-    function afterSend(text, url) {
-      const content = h('div', { class: 'confirm' },
-        h('p', { class: 'confirm__big', text: 'Abrimos WhatsApp con tu pedido listo.' }),
-        h('p', { text: 'Solo presiona «Enviar» en el chat para que llegue al negocio. Si no se abrió WhatsApp, usa uno de estos botones:' }),
-        h('div', { class: 'row-actions row-actions--wrap' },
-          h('a', { class: 'btn btn--wa', href: url, target: '_blank', rel: 'noopener noreferrer', text: 'Abrir WhatsApp de nuevo' }),
-          h('button', { class: 'btn btn--ghost', type: 'button', text: 'Copiar pedido', onClick: function () { U.copy(text).then(function () { U.toast('Pedido copiado'); }); } })
-        ),
-        h('hr'),
-        h('p', { class: 'muted', text: '¿Ya lo enviaste? Puedes vaciar el carrito para empezar de nuevo.' }),
-        h('div', { class: 'row-actions' },
-          h('button', { class: 'btn btn--ghost', type: 'button', text: 'Mantener pedido', onClick: function () { done.close(); } }),
-          h('button', { class: 'btn btn--primary', type: 'button', text: 'Ya lo envié, vaciar', onClick: function () { done.close(); S.clearCart(); co.efectivo = ''; S.saveCheckout(); if (cartSheet) cartSheet.close(); U.toast('Pedido vaciado. ¡Gracias!'); } })
-        )
-      );
-      const done = U.openSheet({ title: 'Pedido listo', content: content, className: 'sheet--small' });
-    }
-
-    // ---- montaje ----
+    // ---- montaje ----    // ---- montaje ----
     renderItems();
-    el.mesaBox.hidden = co.modo !== 'mesa';
     el.domBox.hidden = co.modo !== 'domicilio';
     renderPays();
     renderSummary();
+    renderFlow();
 
     const unsub = S.onCart(function () {
       renderItems();
@@ -324,4 +350,34 @@
       onClose: function () { unsub(); cartSheet = null; refreshFn = null; }
     });
   };
+
+  /* ------------------------------------------------------------------ */
+  /* Confirmación del pedido                                             */
+  /* ------------------------------------------------------------------ */
+  function showDone(o, wa, url, text, offline) {
+    const cfg = S.cfg;
+    const why = [];
+    if (o.entrega === 'domicilio') why.push('compartir tu ubicación');
+    if (o.pago === 'transferencia') why.push('enviar tu comprobante de transferencia');
+    const content = h('div', { class: 'done' },
+      h('span', { class: 'done__icon' + (wa ? ' done__icon--wa' : '') }, U.icon(wa ? 'chat' : 'check')),
+      h('p', { class: 'done__label', text: offline ? 'Folio provisional' : 'Tu folio' }),
+      h('p', { class: 'done__folio num', text: o.folio }),
+      h('p', { class: 'done__meta', text: o.cliente.nombre + ' · ' + o.entregaNombre + ' · ' + o.pagoNombre + ' · ' + U.money(o.total) + (o.envioPorConfirmar ? ' + envío' : '') }),
+      wa ? null : h('p', { class: 'done__msg', text: 'Tu pedido ya entró a cocina. No necesitas enviar mensaje, pasa a recogerlo en el tiempo indicado' }),
+      wa ? null : (cfg.tiempoRecoger ? h('p', { class: 'done__time' }, U.icon('clock'), h('span', { text: 'Tiempo estimado: ' + cfg.tiempoRecoger })) : null),
+      wa ? null : (cfg.negocio.direccion ? h('p', { class: 'done__time' }, U.icon('pin'), h('span', { text: cfg.negocio.direccion })) : null),
+      wa ? h('div', { class: 'done__alert', role: 'alert' },
+        h('p', { class: 'done__alert-title', text: offline ? 'Sin conexión: confirma por WhatsApp' : 'Falta un paso: confirma por WhatsApp' }),
+        h('p', { text: offline
+          ? 'No pudimos registrar tu pedido en línea. Envíalo por WhatsApp para que la cocina lo reciba' + (why.length ? ' y aprovecha para ' + why.join(' y ') : '') + '.'
+          : 'Tu pedido ya está registrado. Para continuar necesitamos que por WhatsApp nos ayudes a ' + why.join(' y ') + '. Abrimos el chat con tu pedido y folio listos: solo presiona «Enviar».' })
+      ) : null,
+      wa ? h('a', { class: 'btn btn--wa btn--block', href: url, target: '_blank', rel: 'noopener noreferrer' }, U.icon('chat'), h('span', { text: 'Abrir WhatsApp con mi pedido' })) : null,
+      wa ? h('button', { class: 'link-btn', type: 'button', text: 'Copiar pedido', onClick: function () { U.copy(text).then(function () { U.toast('Pedido copiado'); }); } }) : null,
+      !wa ? h('a', { class: 'btn btn--ghost btn--block btn--secondary-wa', href: url, target: '_blank', rel: 'noopener noreferrer' }, U.icon('chat'), h('span', { text: 'Enviar copia por WhatsApp (opcional)' })) : null,
+      h('button', { class: 'btn btn--primary btn--block', type: 'button', text: 'Listo', onClick: function () { sheet.close(); } })
+    );
+    const sheet = U.openSheet({ title: offline ? 'Pedido guardado' : 'Pedido recibido', content: content, className: 'sheet--small sheet--done' });
+  }
 })();

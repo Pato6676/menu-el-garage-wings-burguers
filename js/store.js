@@ -399,7 +399,7 @@
   /* ------------------------------------------------------------------ */
   /* Datos del pedido (cliente, modalidad, pago)                          */
   /* ------------------------------------------------------------------ */
-  S.checkout = { nombre: '', modo: '', mesa: '', zona: '', calle: '', refs: '', pago: '', efectivo: '', comentarios: '' };
+  S.checkout = { nombre: '', telefono: '', modo: '', mesa: '', zona: '', calle: '', refs: '', pago: '', efectivo: '', comentarios: '' };
   S.loadCheckout = function () {
     const saved = U.storage.get('checkout', {});
     Object.keys(S.checkout).forEach(function (k) { if (typeof saved[k] === 'string') S.checkout[k] = str(saved[k], 300); });
@@ -435,6 +435,8 @@
     if (!S.cart.length) errs.push({ field: 'items', msg: 'Tu pedido está vacío.' });
     if (!S.cfg.whatsapp) errs.push({ field: 'wa', msg: 'Este menú no tiene número de WhatsApp configurado.' });
     if (!co.nombre.trim()) errs.push({ field: 'nombre', msg: 'Escribe tu nombre.' });
+    if (!/^\d{10}$/.test(S.cleanPhone(co.telefono))) errs.push({ field: 'telefono', msg: 'Escribe tu teléfono / WhatsApp a 10 dígitos.' });
+    if (!S.cfg.modalidades.some(function (m) { return m.id === co.modo; })) errs.push({ field: 'modo', msg: 'Elige el tipo de entrega.' });
     if (co.modo === 'domicilio') {
       if (S.cfg.zonasEnvio.length && !co.zona) errs.push({ field: 'zona', msg: 'Elige tu zona de entrega.' });
       if (!co.calle.trim()) errs.push({ field: 'calle', msg: 'Escribe tu dirección de entrega.' });
@@ -451,52 +453,93 @@
 
   function two(n) { return String(n).padStart(2, '0'); }
 
-  S.buildMessage = function () {
+  /** Teléfono a 10 dígitos (quita espacios, guiones y la lada 52 / +52 / 521). */
+  S.cleanPhone = function (v) {
+    let d = String(v || '').replace(/\D/g, '');
+    if (d.length === 13 && d.slice(0, 3) === '521') d = d.slice(3);
+    else if (d.length === 12 && d.slice(0, 2) === '52') d = d.slice(2);
+    return d;
+  };
+
+  /** ¿Este pedido requiere que el cliente escriba por WhatsApp? (ubicación o comprobante) */
+  S.needsWhatsapp = function (order) {
+    return order.entrega === 'domicilio' || order.pago === 'transferencia';
+  };
+
+  function stamp(d) {
+    const tz = S.cfg.zonaHoraria, o = {};
+    let f;
+    try { f = new Intl.DateTimeFormat('en-GB', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }); }
+    catch (e) { f = new Intl.DateTimeFormat('en-GB', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }); }
+    f.formatToParts(d).forEach(function (p) { o[p.type] = p.value; });
+    return { fecha: o.day + '/' + o.month + '/' + o.year, dia: o.year + '-' + o.month + '-' + o.day, hora: two(parseInt(o.hour, 10) % 24) + ':' + o.minute + ':' + o.second };
+  }
+  S.stamp = stamp;
+
+  /** Fotografía completa del pedido actual (lo que se guarda en la nube). */
+  S.buildOrder = function () {
     const cfg = S.cfg, co = S.checkout, t = S.totals();
     const mode = cfg.modalidades.filter(function (m) { return m.id === co.modo; })[0];
-    const d = new Date();
-    const folio = (d.getFullYear() % 100) + two(d.getMonth() + 1) + two(d.getDate()) + '-' + Math.random().toString(36).slice(2, 6).toUpperCase();
-    const L = [];
-    L.push('*NUEVO PEDIDO* · ' + (cfg.negocio.nombreCorto || cfg.negocio.nombre || ''));
-    L.push('Folio: ' + folio + ' · ' + two(d.getDate()) + '/' + two(d.getMonth() + 1) + '/' + d.getFullYear() + ' ' + two(d.getHours()) + ':' + two(d.getMinutes()));
-    L.push('');
-    L.push('*Cliente:* ' + co.nombre.trim());
-    L.push('*Entrega:* ' + (mode ? mode.nombre : co.modo));
-    if (co.modo === 'mesa' && co.mesa.trim()) L.push('*Mesa / lugar:* ' + co.mesa.trim());
-    if (co.modo === 'domicilio') {
-      if (t.zone) L.push('*Zona:* ' + t.zone.nombre);
-      L.push('*Dirección:* ' + co.calle.trim());
-      if (co.refs.trim()) L.push('*Referencias:* ' + co.refs.trim());
-    }
-    L.push('');
-    L.push('*— PEDIDO —*');
-    let n = 0;
+    const pay = S.enabledPayments(co.modo).filter(function (p) { return p.id === co.pago; })[0];
+    const d = new Date(), st = stamp(d);
+    const items = [];
     S.cart.forEach(function (it) {
       const li = S.lineInfo(it);
       if (!li) return;
-      n++;
-      L.push(n + ') ' + it.qty + ' × ' + li.title + ' — ' + U.money(li.total));
-      li.groups.forEach(function (g) {
-        L.push('     • ' + g.titulo + ': ' + g.items.map(function (x) { return x.nombre + (x.precio ? ' (+' + U.money(x.precio) + ')' : ''); }).join(', '));
+      items.push({
+        cantidad: it.qty, nombre: li.prod.nombre, variante: li.variant || '', titulo: li.title,
+        opciones: li.groups.map(function (g) { return { titulo: g.titulo, items: g.items.map(function (x) { return x.nombre + (x.precio ? ' (+' + U.money(x.precio) + ')' : ''); }) }; }),
+        notas: it.notes || '', unitario: li.unit, total: li.total
       });
-      if (it.notes) L.push('     Nota: ' + it.notes);
+    });
+    const paid = co.pago === 'efectivo' && co.efectivo !== '' && isFinite(U.num(co.efectivo, NaN)) ? U.num(co.efectivo) : 0;
+    return {
+      folio: '', num: 0, ts: d.getTime(), creado: d.toISOString(), fecha: st.fecha, dia: st.dia, hora: st.hora,
+      cliente: { nombre: co.nombre.trim().slice(0, 60), telefono: S.cleanPhone(co.telefono) },
+      entrega: co.modo, entregaNombre: mode ? mode.nombre : co.modo,
+      direccion: co.modo === 'domicilio' ? co.calle.trim() : '', referencias: co.modo === 'domicilio' ? co.refs.trim() : '',
+      zona: t.zone ? t.zone.nombre : '',
+      pago: co.pago, pagoNombre: pay ? pay.nombre : co.pago, pagaCon: paid,
+      cambio: paid && !t.porConfirmar ? Math.max(0, Math.round((paid - t.total) * 100) / 100) : 0,
+      items: items, subtotal: t.subtotal, envio: t.envio, envioPorConfirmar: t.porConfirmar, total: t.total,
+      comentarios: co.comentarios.trim(), estado: 'Pendiente', archivado: false
+    };
+  };
+
+  /** Texto para WhatsApp a partir de un pedido ya armado (con su folio). */
+  S.orderMessage = function (o) {
+    const cfg = S.cfg, L = [];
+    L.push('*NUEVO PEDIDO ' + o.folio + '* · ' + (cfg.negocio.nombreCorto || cfg.negocio.nombre || ''));
+    L.push(o.fecha + ' · ' + o.hora.slice(0, 5));
+    L.push('');
+    L.push('*Cliente:* ' + o.cliente.nombre);
+    L.push('*Teléfono:* ' + o.cliente.telefono);
+    L.push('*Entrega:* ' + o.entregaNombre);
+    if (o.entrega === 'domicilio') {
+      if (o.zona) L.push('*Zona:* ' + o.zona);
+      L.push('*Dirección:* ' + o.direccion);
+      if (o.referencias) L.push('*Referencias:* ' + o.referencias);
+    }
+    L.push('');
+    L.push('*— PEDIDO —*');
+    o.items.forEach(function (it, i) {
+      L.push((i + 1) + ') ' + it.cantidad + ' × ' + it.titulo + ' — ' + U.money(it.total));
+      it.opciones.forEach(function (g) { L.push('     • ' + g.titulo + ': ' + g.items.join(', ')); });
+      if (it.notas) L.push('     Nota: ' + it.notas);
     });
     L.push('');
-    L.push('Subtotal: ' + U.money(t.subtotal));
-    if (co.modo === 'domicilio') L.push('Envío: ' + (t.porConfirmar ? 'por confirmar' : t.gratis ? 'GRATIS' : U.money(t.envio)));
-    L.push('*TOTAL: ' + U.money(t.total) + (t.porConfirmar ? ' + envío*' : '*'));
+    L.push('Subtotal: ' + U.money(o.subtotal));
+    if (o.entrega === 'domicilio') L.push('Envío: ' + (o.envioPorConfirmar ? 'por confirmar' : o.envio ? U.money(o.envio) : 'GRATIS'));
+    L.push('*TOTAL: ' + U.money(o.total) + (o.envioPorConfirmar ? ' + envío*' : '*'));
     L.push('');
-    const payName = (S.enabledPayments(co.modo).filter(function (p) { return p.id === co.pago; })[0] || {}).nombre || co.pago;
-    let pay = '*Pago:* ' + payName;
-    if (co.pago === 'efectivo') {
-      if (co.efectivo !== '' && isFinite(U.num(co.efectivo, NaN))) {
-        const paid = U.num(co.efectivo);
-        pay += ' — paga con ' + U.money(paid) + (t.porConfirmar ? '' : ' (cambio: ' + U.money(Math.max(0, paid - t.total)) + ')');
-      } else pay += ' — pago exacto';
-    }
-    if (co.pago === 'transferencia') pay += ' — enviaré mi comprobante por este chat';
+    let pay = '*Pago:* ' + o.pagoNombre;
+    if (o.pago === 'efectivo') pay += o.pagaCon ? ' — paga con ' + U.money(o.pagaCon) + (o.envioPorConfirmar ? '' : ' (cambio: ' + U.money(o.cambio) + ')') : ' — pago exacto';
     L.push(pay);
-    if (co.comentarios.trim()) L.push('*Comentarios:* ' + co.comentarios.trim());
+    if (o.comentarios) L.push('*Comentarios:* ' + o.comentarios);
+    const pend = [];
+    if (o.entrega === 'domicilio') pend.push('te comparto mi ubicación');
+    if (o.pago === 'transferencia') pend.push('te envío mi comprobante de transferencia');
+    if (pend.length) { L.push(''); L.push('Por este chat ' + pend.join(' y ') + '.'); }
     return L.join('\n');
   };
 

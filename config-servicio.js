@@ -14,16 +14,26 @@
 
 var SERVICIO_ACTIVO = true;
 
-// NUMERO DE WHATSAPP DE PRUEBAS - Cambiar por el del cliente antes de entregar
-// (52 + 10 dígitos). Número real del cliente: 528130746700.
-// Si se deja vacío ("") se usa el WhatsApp de config-menu.js.
-var WHATSAPP_PEDIDOS = "528111859557";
+/* ---------- Pedidos en vivo (Firebase Realtime Database) ----------
+   Los pedidos se guardan en ${PEDIDOS_CLOUD_URL}/${PEDIDOS_NODO}.json
+   y el dueño los ve entrar en su panel (Acceso dueño > Pedidos).
+   Si no hay internet, el pedido se guarda en el teléfono y se reintenta. */
+const PEDIDOS_CLOUD_URL = "https://el-garage-pedidos-default-rtdb.firebaseio.com";
+const PEDIDOS_NODO = "pedidos_el_garage";
+
+// Número que recibe los pedidos que requieren WhatsApp (domicilio / transferencia).
+// Número real del cliente: 528130746700.
+const WHATSAPP_NEGOCIO = "528111859557"; // Número temporal de pruebas - cambiar por el del cliente antes de entregar
 
 window.CONFIG_SERVICIO = {
   activo: SERVICIO_ACTIVO,
 
-  // Número que recibe los pedidos (ver WHATSAPP_PEDIDOS arriba).
-  whatsappPedidos: WHATSAPP_PEDIDOS,
+  // Número que recibe los pedidos (ver WHATSAPP_NEGOCIO arriba).
+  whatsappPedidos: WHATSAPP_NEGOCIO,
+
+  // Base de datos de pedidos en vivo (ver arriba).
+  pedidosCloudUrl: PEDIDOS_CLOUD_URL,
+  pedidosNodo: PEDIDOS_NODO,
 
   // Texto que ven los comensales cuando el servicio está pausado.
   titulo: "Menú temporalmente fuera de servicio",

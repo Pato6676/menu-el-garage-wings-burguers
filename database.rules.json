@@ -1,0 +1,22 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "pedidos_el_garage": {
+      ".read": true,
+      ".write": true,
+      ".indexOn": ["ts", "estado"],
+      "_folio": {
+        ".validate": "newData.isNumber() && newData.val() >= 0"
+      },
+      "$pedido": {
+        ".validate": "$pedido === '_folio' || newData.hasChildren(['folio', 'num', 'ts', 'estado', 'cliente', 'items', 'total'])",
+        "estado": {
+          ".validate": "newData.val() === 'Pendiente' || newData.val() === 'En preparación' || newData.val() === 'Entregado'"
+        },
+        "total": { ".validate": "newData.isNumber() && newData.val() >= 0" },
+        "archivado": { ".validate": "newData.isBoolean()" }
+      }
+    }
+  }
+}

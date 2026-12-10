@@ -49,7 +49,11 @@
     lock: ['M6.5 11h11a1 1 0 0 1 1 1v7.5a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1V12a1 1 0 0 1 1-1Z', 'M8.5 11V8a3.5 3.5 0 0 1 7 0v3'],
     pause: ['M9 6v12', 'M15 6v12'],
     arrow: ['M5 12h14', 'm13 6 6 6-6 6'],
-    check: ['m5 12.5 4.5 4.5L19 7.5']
+    check: ['m5 12.5 4.5 4.5L19 7.5'],
+    chat: ['M4.5 19.5 6 15.6A8 8 0 1 1 9 18.8l-4.5.7Z', 'M9 11h.01', 'M12.5 11h.01', 'M16 11h.01'],
+    phone: ['M6.6 3.5h2.6l1.4 4-2 1.3a11 11 0 0 0 5.6 5.6l1.3-2 4 1.4v2.6a1.6 1.6 0 0 1-1.7 1.6A15.5 15.5 0 0 1 5 5.2a1.6 1.6 0 0 1 1.6-1.7Z'],
+    archive: ['M4 5h16v4H4z', 'M5.5 9v9.5a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V9', 'M10 13h4'],
+    bell: ['M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15L6 16Z', 'M10 20.5a2 2 0 0 0 4 0']
   };
   U.icon = function (name, cls) {
     const svg = U.svgEl('svg', { viewBox: '0 0 24 24', width: 20, height: 20, fill: 'none', stroke: 'currentColor', 'stroke-width': 1.5, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true', focusable: 'false', class: 'ico' + (cls ? ' ' + cls : '') });

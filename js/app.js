@@ -52,6 +52,7 @@
       MD.menuUI.applyTheme();
       MD.menuUI.mount(root);
       MD.cartUI.mountBar();
+      if (MD.pedidos) setTimeout(MD.pedidos.flush, 1500); // sube pedidos que quedaron guardados sin internet
     } catch (e) {
       console.error(e);
       fatal(e && e.message ? e.message : 'Revisa el archivo config-menu.js.');
