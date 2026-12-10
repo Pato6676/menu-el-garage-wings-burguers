@@ -36,8 +36,13 @@
     if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
       window.addEventListener('load', function () {
         const hadController = !!navigator.serviceWorker.controller;
-        navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(function (reg) { reg.update(); })
-          .catch(function (err) { console.warn('Service Worker no registrado:', err); });
+        navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(function (reg) {
+          reg.update();
+          // Al volver a la pestaña (o reabrir la app), busca una versión nueva publicada.
+          document.addEventListener('visibilitychange', function () {
+            if (document.visibilityState === 'visible') reg.update().catch(function () {});
+          });
+        }).catch(function (err) { console.warn('Service Worker no registrado:', err); });
         // Cuando se instala una versión nueva, recarga una sola vez para usarla completa.
         let reloaded = false;
         navigator.serviceWorker.addEventListener('controllerchange', function () {
