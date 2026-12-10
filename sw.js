@@ -4,12 +4,12 @@
      siguiente visita y nunca se mezclan versiones. Sin conexión se usa la copia guardada.
    - Imágenes: "stale-while-revalidate".
    - Sube VERSION cuando cambies archivos del código para forzar la actualización completa. */
-const VERSION = 'garage-v12';
+const VERSION = 'garage-v13';
 const CACHE = 'menudirecto-' + VERSION;
 const SHELL = [
   './', 'index.html', 'config-servicio.js', 'config-menu.js', 'manifest.json', 'css/styles.css',
   'js/util.js', 'js/store.js', 'js/pedidos.js', 'js/qr.js', 'js/ui-menu.js', 'js/ui-cart.js', 'js/ui-owner.js', 'js/app.js',
-  'img/logo.png', 'img/vldz-estudio.svg', 'icons/favicon-64.png', 'icons/icon-192.png', 'icons/icon-512.png'
+  'img/logo.png', 'img/vldz-estudio-h.svg', 'icons/favicon-64.png', 'icons/icon-192.png', 'icons/icon-512.png'
 ];
 // Código, estilos y configuración: SIEMPRE red primero (la caché solo se usa sin conexión),
 // para que un teléfono nunca mezcle archivos viejos con nuevos.

@@ -130,13 +130,12 @@
       n.direccion ? h('p', { class: 'meta' }, U.icon('pin'), h('a', { href: mapsUrl(n), target: '_blank', rel: 'noopener noreferrer', text: n.direccion })) : null,
       S.cfg.textoHorario ? h('p', { class: 'meta' }, U.icon('clock'), h('span', { text: S.cfg.textoHorario })) : null,
       h('p', { class: 'footer__small' }, 'Precios en pesos mexicanos (MXN). Imágenes ilustrativas.'),
-      h('div', { class: 'footer__row' },
-        h('button', { class: 'link-btn link-btn--quiet', type: 'button', onClick: function () { MD.ownerUI.open(); }, text: 'Acceso dueño' })
-      ),
-      h('a', { class: 'credit', href: 'https://pato6676.github.io/portafolio-agencia-digital/', target: '_blank', rel: 'noopener', 'aria-label': 'Menú digital creado por Vldz Estudio. Ver portafolio' },
-        h('span', { class: 'credit__label', text: 'Menú digital por' }),
-        h('span', { class: 'credit__plate' }, h('img', { class: 'credit__logo', src: 'img/vldz-estudio.svg', alt: 'Vldz Estudio', width: 32, height: 29, loading: 'lazy' })),
-        h('span', { class: 'credit__cta' }, U.icon('arrow'))
+      h('div', { class: 'footer__row footer__bottom' },
+        h('button', { class: 'link-btn link-btn--quiet', type: 'button', onClick: function () { MD.ownerUI.open(); }, text: 'Acceso dueño' }),
+        h('a', { class: 'credit', href: 'https://pato6676.github.io/portafolio-agencia-digital/', target: '_blank', rel: 'noopener', 'aria-label': 'Menú digital creado por Vldz Estudio. Ver portafolio' },
+          h('span', { class: 'credit__label', text: 'Creado por' }),
+          h('span', { class: 'credit__plate' }, h('img', { class: 'credit__logo', src: 'img/vldz-estudio-h.svg', alt: 'Vldz Estudio', width: 96, height: 26, loading: 'lazy' }))
+        )
       )
     ));
 

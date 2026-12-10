@@ -247,15 +247,14 @@ img { max-width: 100%; }
 .footer__small { font-size: 0.78rem; color: var(--c-faint); }
 .footer__row { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; margin-top: 8px; }
 .footer__brand { font-size: 0.78rem; color: var(--c-faint); }
-.credit { justify-self: center; display: inline-flex; align-items: center; gap: 10px; margin-top: 18px; padding: 6px 8px; text-decoration: none; color: var(--c-faint); opacity: 0.7; transition: opacity 0.25s var(--ease); }
-.credit__label { font-size: 0.7rem; letter-spacing: 0.04em; }
-.credit__plate { display: grid; place-items: center; width: 40px; padding: 4px; border-radius: 8px; background: #f5f5f7; transition: transform 0.3s var(--ease); }
-.credit__logo { width: 100%; height: auto; display: block; }
-.credit__cta { display: inline-flex; color: var(--c-faint); }
-.credit__cta .ico { width: 14px; height: 14px; transition: transform 0.3s var(--ease); }
-.credit:hover, .credit:focus-visible { opacity: 1; }
-.credit:hover .credit__cta .ico { transform: translateX(2px); }
-.credit:active .credit__plate { transform: scale(0.95); }
+.footer__bottom { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--c-line); }
+.credit { display: inline-flex; align-items: center; gap: 10px; margin-left: auto; text-decoration: none; color: var(--c-faint); transition: color 0.25s var(--ease); }
+.credit__label { font-size: 0.68rem; letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; }
+.credit__plate { display: block; padding: 6px 10px; border-radius: 8px; background: #F5F1E6; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.06); transition: transform 0.3s var(--ease), box-shadow 0.3s var(--ease); }
+.credit__logo { width: 92px; height: auto; display: block; }
+.credit:hover, .credit:focus-visible { color: var(--c-muted); }
+.credit:hover .credit__plate { box-shadow: 0 0 0 1px rgba(184, 147, 71, 0.6); }
+.credit:active .credit__plate { transform: scale(0.97); }
 
 /* ---------- Botones y formularios ---------- */
 .btn {
