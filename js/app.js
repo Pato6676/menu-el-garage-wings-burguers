@@ -35,7 +35,16 @@
   function registerSW() {
     if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
       window.addEventListener('load', function () {
-        navigator.serviceWorker.register('sw.js').catch(function (err) { console.warn('Service Worker no registrado:', err); });
+        const hadController = !!navigator.serviceWorker.controller;
+        navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(function (reg) { reg.update(); })
+          .catch(function (err) { console.warn('Service Worker no registrado:', err); });
+        // Cuando se instala una versión nueva, recarga una sola vez para usarla completa.
+        let reloaded = false;
+        navigator.serviceWorker.addEventListener('controllerchange', function () {
+          if (!hadController || reloaded) return;
+          reloaded = true;
+          window.location.reload();
+        });
       });
     }
   }

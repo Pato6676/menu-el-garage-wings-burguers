@@ -1,17 +1,19 @@
 /* El Garage · Service Worker
    - Precarga la "carcasa" de la app para abrir al instante y funcionar con mala señal.
-   - Página y archivos de configuración (config-servicio.js, config-menu.js): "red primero",
-     así un cambio de SERVICIO_ACTIVO o de precios se aplica en la siguiente visita.
-   - Resto (código, estilos, imágenes): "stale-while-revalidate".
+   - Página, código, estilos y configuración: "red primero", así cualquier cambio se aplica en la
+     siguiente visita y nunca se mezclan versiones. Sin conexión se usa la copia guardada.
+   - Imágenes: "stale-while-revalidate".
    - Sube VERSION cuando cambies archivos del código para forzar la actualización completa. */
-const VERSION = 'garage-v4';
+const VERSION = 'garage-v5';
 const CACHE = 'menudirecto-' + VERSION;
 const SHELL = [
   './', 'index.html', 'config-servicio.js', 'config-menu.js', 'manifest.json', 'css/styles.css',
   'js/util.js', 'js/store.js', 'js/pedidos.js', 'js/qr.js', 'js/ui-menu.js', 'js/ui-cart.js', 'js/ui-owner.js', 'js/app.js',
   'img/logo.png', 'icons/favicon-64.png', 'icons/icon-192.png', 'icons/icon-512.png'
 ];
-const NETWORK_FIRST = /\/(config-servicio|config-menu)\.js$/;
+// Código, estilos y configuración: SIEMPRE red primero (la caché solo se usa sin conexión),
+// para que un teléfono nunca mezcle archivos viejos con nuevos.
+const NETWORK_FIRST = /\.(js|css|html|json)$/;
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
