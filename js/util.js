@@ -36,6 +36,33 @@
     return el;
   };
 
+  /* Íconos vectoriales monocromáticos de trazo fino (1.5px). Sin emojis. */
+  const ICONS = {
+    search: ['M10.5 18a7.5 7.5 0 1 0 0-15 7.5 7.5 0 0 0 0 15Z', 'm21 21-5.2-5.2'],
+    pin: ['M12 21s-7-6.1-7-11.5a7 7 0 1 1 14 0C19 14.9 12 21 12 21Z', 'M12 12.2a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z'],
+    clock: ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z', 'M12 7v5l3 2'],
+    bag: ['M5 8h14l-1 12.5a1 1 0 0 1-1 .9H7a1 1 0 0 1-1-.9L5 8Z', 'M9 10V6.5a3 3 0 0 1 6 0V10'],
+    close: ['M6 6l12 12', 'M18 6 6 18'],
+    plus: ['M12 5v14', 'M5 12h14'],
+    minus: ['M5 12h14'],
+    info: ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z', 'M12 11v5', 'M12 8h.01'],
+    lock: ['M6.5 11h11a1 1 0 0 1 1 1v7.5a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1V12a1 1 0 0 1 1-1Z', 'M8.5 11V8a3.5 3.5 0 0 1 7 0v3'],
+    pause: ['M9 6v12', 'M15 6v12'],
+    arrow: ['M5 12h14', 'm13 6 6 6-6 6'],
+    check: ['m5 12.5 4.5 4.5L19 7.5']
+  };
+  U.icon = function (name, cls) {
+    const svg = U.svgEl('svg', { viewBox: '0 0 24 24', width: 20, height: 20, fill: 'none', stroke: 'currentColor', 'stroke-width': 1.5, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true', focusable: 'false', class: 'ico' + (cls ? ' ' + cls : '') });
+    (ICONS[name] || []).forEach(function (d) { svg.appendChild(U.svgEl('path', { d: d })); });
+    return svg;
+  };
+
+  /* Micro-animación de pulsación (scale 0.92 → 1). */
+  U.press = function (el) {
+    if (!el || !el.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    el.animate([{ transform: 'scale(1)' }, { transform: 'scale(0.92)' }, { transform: 'scale(1)' }], { duration: 260, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+  };
+
   U.clear = function (el) { while (el.firstChild) el.removeChild(el.firstChild); return el; };
 
   /** Solo permite URLs http(s) o rutas relativas. Devuelve '' si no es segura. */
@@ -178,7 +205,7 @@
   U.openSheet = function (opts) {
     const previousFocus = document.activeElement;
     const titleId = U.uid('st');
-    const closeBtn = U.h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Cerrar', text: '✕' });
+    const closeBtn = U.h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Cerrar' }, U.icon('close'));
     const body = U.h('div', { class: 'sheet__body' }, opts.content);
     const sheet = U.h('section', { class: 'sheet ' + (opts.className || ''), role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId, tabindex: '-1' },
       U.h('header', { class: 'sheet__head' }, U.h('h2', { id: titleId, class: 'sheet__title', text: opts.title || '' }), closeBtn),
@@ -196,7 +223,7 @@
         const i = stack.indexOf(api);
         if (i >= 0) stack.splice(i, 1);
         overlay.classList.remove('open');
-        setTimeout(function () { overlay.remove(); }, 180);
+        setTimeout(function () { overlay.remove(); }, 300);
         unlockScroll();
         if (opts.onClose) opts.onClose();
         if (previousFocus && previousFocus.focus && document.contains(previousFocus)) { try { previousFocus.focus({ preventScroll: true }); } catch (e) { /* noop */ } }

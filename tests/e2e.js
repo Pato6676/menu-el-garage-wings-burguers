@@ -41,7 +41,15 @@ async function run(browser, name, ctxOpts, base) {
   ok(await page.locator('.cat').count() === 7, '7 categorías renderizadas');
   ok(await page.locator('.card').count() === TOTAL_PRODUCTS, 'todos los platillos (' + TOTAL_PRODUCTS + ') renderizados');
   ok(await page.locator('.fcard').count() === 6, 'carrusel de favoritos con 6 fotos');
-  ok(await page.locator('.media--brand').count() > 10, 'platillos sin foto usan mosaico de marca');
+  const noPhoto = CFG.productos.filter(p => !p.img).length;
+  ok(await page.locator('.card--text').count() === noPhoto && await page.locator('.card--text .media').count() === 0, 'platillos sin foto: tarjeta editorial de solo texto (' + noPhoto + '), sin relleno');
+  ok(await page.locator('.card--photo .card__thumb img').count() === CFG.productos.length - noPhoto, 'platillos con foto muestran su fotografía real');
+  const emojiRe = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}]/u;
+  ok(!emojiRe.test(await page.evaluate(() => document.body.innerText + document.title)), 'cero emojis en la página');
+  // ver todo el menú para la captura (dispara las animaciones de entrada)
+  for (let y = 0; y < 14000; y += 500) { await page.evaluate(v => window.scrollTo(0, v), y); await page.waitForTimeout(40); }
+  await page.waitForTimeout(500);
+  await page.evaluate(() => window.scrollTo(0, 0)); await page.waitForTimeout(300);
   ok((await page.locator('.status').first().innerText()).match(/Abierto|Cerrado/), 'indicador abierto/cerrado: ' + (await page.locator('.status').first().innerText()));
   const sw0 = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
   ok(sw0, 'sin desbordamiento horizontal');
@@ -58,6 +66,7 @@ async function run(browser, name, ctxOpts, base) {
   // agregar rápido sin opciones
   await page.locator('.card:has-text("Papas Naturales") .card__add').click();
   ok(await page.locator('.cartbar').isVisible(), 'barra de carrito aparece al agregar');
+  ok((await page.locator('#toast').innerText()).includes('Agregado a tu orden'), 'toast «Agregado a tu orden»');
 
   // Super Wings: tamaño + salsa
   await page.locator('.card:has-text("Super Wings") .card__main').click();
@@ -99,7 +108,7 @@ async function run(browser, name, ctxOpts, base) {
   await page.click('.cart .btn--wa');
   await page.waitForSelector('.confirm__big');
   const wa = await page.evaluate(() => window.__wa);
-  ok(wa.length === 1 && /^https:\/\/wa\.me\/528130746700\?text=/.test(wa[0]), 'abre wa.me con el WhatsApp del negocio');
+  ok(wa.length === 1 && /^https:\/\/wa\.me\/528111859557\?text=/.test(wa[0]), 'pedido va al WhatsApp de pruebas 528111859557');
   const msg = decodeURIComponent(wa[0].split('text=')[1]);
   console.log('--- mensaje ---\n' + msg + '\n---------------');
   ok(msg.includes('Juan Pérez') && msg.includes('2 × Super Wings (9 piezas)') && msg.includes('Mango Habanero') && msg.includes('Carne extra') && msg.includes('TOTAL') && msg.includes('Envío a domicilio') && msg.includes('Efectivo'), 'ticket completo');
@@ -118,7 +127,7 @@ async function run(browser, name, ctxOpts, base) {
   const row = page.locator('.orow:has-text("Papas Naturales")');
   await row.locator('input[type=number]').fill('50'); await row.locator('input[type=number]').dispatchEvent('change');
   await page.locator('.orow:has-text("Tenders") .switch').click();
-  ok(await page.locator('.card:has-text("Tenders") .card__soldout').count() === 1, 'agotado hoy se refleja en el menú');
+  ok(await page.locator('.card:has-text("Tenders") .badge-sold').count() === 1, 'agotado hoy se refleja en el menú');
   await page.click('.owner__bar .btn--primary');
   await page.fill('.editor label:has-text("Nombre") input', '<img src=x onerror="window.__xss=1">Alitas XSS');
   await page.fill('.editor label:has-text("Precio") input', '99');
@@ -184,7 +193,7 @@ async function run(browser, name, ctxOpts, base) {
   await p2.screenshot({ path: path.join(OUT, name + '-7-pausado.png') });
   await ctx2.close();
 
-  const real = errors.filter(e => !/favicon/.test(e));
+  const real = errors.filter(e => !/favicon|fonts\.(googleapis|gstatic)\.com/.test(e));
   ok(real.length === 0, 'sin errores de consola/red' + (real.length ? ': ' + JSON.stringify(real) : ''));
   await ctx.close();
 }

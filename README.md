@@ -4,7 +4,8 @@ Menú digital de **El Garage Alitas y Hamburguesas** (Av Galaxia 504, 66612 Cd. 
 Elaborado por **Vldz Estudio** a partir de la plantilla `menu-qr-pedidos`.
 
 - **Enlace del menú:** https://pato6676.github.io/menu-el-garage-wings-burguers/
-- **Pedidos llegan a:** WhatsApp del negocio `81 3074 6700`
+- **Pedidos llegan a (PRUEBAS):** `81 1185 9557` — definido en `config-servicio.js` → `WHATSAPP_PEDIDOS`.
+  Antes de entregar, cámbialo por el del negocio (`528130746700`) o déjalo vacío.
 - **Horario:** martes a domingo, 7:00 pm – 11:30 pm (lunes cerrado)
 - **Entrega:** recoger en el local, envío a domicilio (costo se confirma por WhatsApp) y comer en el local
 - **Pago:** efectivo o transferencia (los datos se comparten por WhatsApp)
@@ -16,6 +17,10 @@ Elaborado por **Vldz Estudio** a partir de la plantilla `menu-qr-pedidos`.
 | `config-servicio.js` | **Interruptor de la mensualidad** (`SERVICIO_ACTIVO = true/false`) y mensaje de suspensión |
 | `config-menu.js` | Negocio, colores, horarios, WhatsApp, PIN del dueño y menú completo |
 | `img/` | Logo, fotos de platillos e imagen para compartir (`og-image.jpg`) |
+
+### Fotos de platillos
+Sube la foto a `img/` y pon su ruta en el campo `img` del platillo en `config-menu.js` (ej. `img: "img/tenders.jpg"`).
+Sin foto (`img: ""`), la tarjeta se muestra en diseño editorial de solo texto; con foto, aparece sola.
 
 ### Pausar / reactivar el servicio
 1. En GitHub abre `config-servicio.js` → ✏️ (Edit).

@@ -1,4 +1,4 @@
-/* MenuDirecto QR · ui-menu.js — portada, buscador, categorías, tarjetas y personalización de producto */
+/* El Garage · ui-menu.js — portada, buscador, categorías, tarjetas inteligentes y personalización */
 (function () {
   'use strict';
   const MD = (window.MD = window.MD || {});
@@ -8,35 +8,23 @@
   const ui = { query: '', tag: '' };
   let refs = {};
   let spyHandler = null;
+  let revealObserver = null;
+  const reduceMotion = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  const TAG_ICONS = { 'mas pedido': '⭐', picante: '🌶️', promo: '🏷️', nuevo: '✨', vegetariano: '🌱', 'de la casa': '🏁', 'para compartir': '👥', 'incluye papas': '🍟' };
-  const TAG_CLASS = { 'mas pedido': 'tag--star', picante: 'tag--hot', promo: 'tag--promo', nuevo: 'tag--new', vegetariano: 'tag--veg', 'de la casa': 'tag--house', 'para compartir': 'tag--share', 'incluye papas': 'tag--fries' };
+  const TAG_CLASS = { 'mas pedido': 'tag--hot' };
 
   M.tagBadge = function (t) {
-    const k = U.norm(t);
-    return h('span', { class: 'tag ' + (TAG_CLASS[k] || '') }, (TAG_ICONS[k] ? TAG_ICONS[k] + ' ' : '') + t);
+    return h('span', { class: 'tag ' + (TAG_CLASS[U.norm(t)] || ''), text: t });
   };
 
-  function hash(str) { let n = 0; for (let i = 0; i < str.length; i++) n = (n * 31 + str.charCodeAt(i)) >>> 0; return n; }
-
-  function catIcon(prod) {
-    const c = S.menu.categorias.filter(function (x) { return x.id === prod.cat; })[0];
-    return prod.emoji || (c && c.icono) || '🍽️';
-  }
-
-  /** Imagen con respaldo de marca (mosaico «El Garage»: emoji, bandera a cuadros y sello) si no hay foto o falla */
-  M.media = function (prod, cls) {
-    const wrap = h('div', { class: 'media ' + (cls || ''), style: '--h:' + (hash(prod.id) % 360) });
-    const fallback = function () {
-      U.clear(wrap);
-      wrap.classList.add('media--fallback', 'media--brand');
-      wrap.appendChild(h('span', { class: 'media__emoji', 'aria-hidden': 'true', text: catIcon(prod) }));
-      wrap.appendChild(h('span', { class: 'media__stamp', 'aria-hidden': 'true', text: S.cfg.negocio.nombreCorto || 'Menú' }));
-    };
+  /** Foto real del platillo. Sin foto (o si falla) devuelve null / se retira sola: nunca hay relleno. */
+  M.media = function (prod, cls, onFail) {
     const src = U.safeUrl(prod.img);
-    if (!src) { fallback(); return wrap; }
-    const img = h('img', { src: src, alt: '', loading: 'lazy', decoding: 'async' });
-    img.addEventListener('error', fallback, { once: true });
+    if (!src) return null;
+    const wrap = h('span', { class: 'media ' + (cls || '') });
+    const img = h('img', { src: src, alt: prod.nombre, loading: 'lazy', decoding: 'async' });
+    img.addEventListener('error', function () { wrap.remove(); if (onFail) onFail(); }, { once: true });
+    img.addEventListener('load', function () { wrap.classList.add('media--ready'); }, { once: true });
     wrap.appendChild(img);
     return wrap;
   };
@@ -48,6 +36,28 @@
     return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(n.direccion || n.nombre || '');
   }
 
+  function shortSize(name) { return String(name).replace(/\bpiezas\b/gi, 'pz').replace(/\bcon papas\b/i, '+ papas'); }
+
+  /* ------------------------------------------------------------------ */
+  /* Entrada suave al hacer scroll (IntersectionObserver)                 */
+  /* ------------------------------------------------------------------ */
+  function reveal(nodes) {
+    if (reduceMotion || !('IntersectionObserver' in window)) return;
+    if (!revealObserver) {
+      revealObserver = new IntersectionObserver(function (entries) {
+        let i = 0;
+        entries.forEach(function (e) {
+          if (!e.isIntersecting) return;
+          const el = e.target;
+          el.style.setProperty('--d', Math.min(i++, 6) * 55 + 'ms');
+          el.classList.add('is-in');
+          revealObserver.unobserve(el);
+        });
+      }, { rootMargin: '0px 0px -6% 0px', threshold: 0.06 });
+    }
+    nodes.forEach(function (el) { el.classList.add('reveal'); revealObserver.observe(el); });
+  }
+
   /* ------------------------------------------------------------------ */
   /* Tema                                                                */
   /* ------------------------------------------------------------------ */
@@ -55,16 +65,13 @@
     const c = S.cfg, t = c.tema, root = document.documentElement.style;
     const map = { primario: '--c-primary', secundario: '--c-secondary', acento: '--c-accent', fondo: '--c-bg', superficie: '--c-surface', texto: '--c-text' };
     Object.keys(map).forEach(function (k) { if (U.isHexColor(t[k])) root.setProperty(map[k], t[k].trim()); });
-    if (U.isHexColor(t.primario)) root.setProperty('--c-on-primary', U.luminance(t.primario) > 0.5 ? '#1b1b1b' : '#ffffff');
-    if (U.isHexColor(t.secundario)) root.setProperty('--c-on-secondary', U.luminance(t.secundario) > 0.5 ? '#1b1b1b' : '#ffffff');
+    if (U.isHexColor(t.primario)) root.setProperty('--c-on-primary', U.luminance(t.primario) > 0.5 ? '#111111' : '#ffffff');
     document.documentElement.classList.toggle('theme-dark', !!c.oscuro);
     const n = c.negocio.nombre || 'Menú digital';
     document.title = n + ' · Menú y pedidos por WhatsApp';
     const meta = document.querySelector('meta[name="theme-color"]');
-    const metaColor = c.oscuro ? t.secundario : t.primario;
+    const metaColor = c.oscuro ? t.fondo : t.primario;
     if (meta && U.isHexColor(metaColor)) meta.setAttribute('content', metaColor);
-    const desc = document.querySelector('meta[name="description"]');
-    if (desc) desc.setAttribute('content', c.negocio.descripcion || 'Menú digital y pedidos por WhatsApp');
   };
 
   /* ------------------------------------------------------------------ */
@@ -76,38 +83,30 @@
 
     // --- portada ---
     const hasLogoImg = isImageRef(n.logo);
-    const logo = hasLogoImg
-      ? h('img', { class: 'hero__logo-img', src: n.logo, alt: n.nombre || 'Logo', width: 640, height: 380, decoding: 'async', fetchpriority: 'high' })
-      : h('span', { class: 'hero__logo-emoji', 'aria-hidden': 'true', text: n.logo || '🍽️' });
-    const hero = h('header', { class: 'hero' + (hasLogoImg ? ' hero--brand' : '') });
-    if (U.safeUrl(n.banner)) {
-      hero.classList.add('hero--img');
-      hero.style.backgroundImage = 'linear-gradient(rgba(0,0,0,.35),rgba(0,0,0,.65)), url("' + encodeURI(n.banner).replace(/"/g, '%22') + '")';
-    }
+    const hero = h('header', { class: 'hero' });
     refs.status = h('button', { class: 'status', type: 'button', 'aria-label': 'Ver horarios' });
     refs.status.addEventListener('click', M.openInfo);
     hero.appendChild(h('div', { class: 'hero__inner container' },
-      h('div', { class: 'hero__logo' }, logo),
-      h('div', { class: 'hero__text' },
-        h('h1', { class: 'hero__name' + (hasLogoImg ? ' sr-only' : ''), text: n.nombre || 'Mi negocio' }),
-        n.eslogan ? h('p', { class: 'hero__tagline', text: n.eslogan }) : null,
-        h('div', { class: 'hero__row' },
-          refs.status,
-          h('button', { class: 'chip chip--ghost', type: 'button', onClick: M.openInfo, text: 'ℹ️ Horario, pagos y entrega' })
-        ),
-        S.cfg.textoHorario ? h('p', { class: 'hero__meta', text: '🕒 ' + S.cfg.textoHorario }) : null,
-        n.direccion ? h('p', { class: 'hero__meta' }, '📍 ', h('a', { href: mapsUrl(n), target: '_blank', rel: 'noopener noreferrer', text: n.direccion })) : null
+      hasLogoImg ? h('div', { class: 'hero__logo' }, h('img', { class: 'hero__logo-img', src: n.logo, alt: n.nombre || 'Logo', width: 640, height: 380, decoding: 'async', fetchpriority: 'high' })) : null,
+      h('h1', { class: 'hero__name' + (hasLogoImg ? ' sr-only' : ''), text: n.nombre || 'Mi negocio' }),
+      n.eslogan ? h('p', { class: 'hero__tagline', text: n.eslogan }) : null,
+      h('div', { class: 'hero__row' },
+        refs.status,
+        h('button', { class: 'pill pill--ghost', type: 'button', onClick: M.openInfo }, U.icon('info'), h('span', { text: 'Horario, pagos y entrega' }))
+      ),
+      h('div', { class: 'hero__meta' },
+        S.cfg.textoHorario ? h('p', { class: 'meta' }, U.icon('clock'), h('span', { text: S.cfg.textoHorario })) : null,
+        n.direccion ? h('p', { class: 'meta' }, U.icon('pin'), h('a', { href: mapsUrl(n), target: '_blank', rel: 'noopener noreferrer', text: n.direccion })) : null
       )
     ));
     root.appendChild(hero);
-    root.appendChild(h('div', { class: 'checker', 'aria-hidden': 'true' }));
 
     // --- buscador + filtros ---
-    refs.search = h('input', { class: 'search__input', type: 'search', placeholder: 'Buscar platillo o bebida…', 'aria-label': 'Buscar en el menú', autocomplete: 'off', enterkeyhint: 'search', maxlength: 60 });
+    refs.search = h('input', { class: 'search__input', type: 'search', placeholder: 'Buscar platillo o bebida', 'aria-label': 'Buscar en el menú', autocomplete: 'off', enterkeyhint: 'search', maxlength: 60 });
     refs.search.addEventListener('input', U.debounce(function () { ui.query = refs.search.value; M.renderSections(); }, 120));
     refs.chips = h('div', { class: 'chips', role: 'group', 'aria-label': 'Filtros rápidos' });
     root.appendChild(h('div', { class: 'toolbar container' },
-      h('div', { class: 'search' }, h('span', { class: 'search__icon', 'aria-hidden': 'true', text: '🔍' }), refs.search),
+      h('label', { class: 'search' }, h('span', { class: 'search__icon' }, U.icon('search')), refs.search),
       refs.chips
     ));
 
@@ -127,11 +126,12 @@
 
     // --- pie ---
     root.appendChild(h('footer', { class: 'footer container' },
-      n.direccion ? h('p', null, '📍 ', h('a', { href: mapsUrl(n), target: '_blank', rel: 'noopener noreferrer', text: n.direccion })) : null,
-      S.cfg.textoHorario ? h('p', { text: '🕒 ' + S.cfg.textoHorario }) : null,
+      hasLogoImg ? h('img', { class: 'footer__logo', src: n.logo, alt: '', loading: 'lazy' }) : null,
+      n.direccion ? h('p', { class: 'meta' }, U.icon('pin'), h('a', { href: mapsUrl(n), target: '_blank', rel: 'noopener noreferrer', text: n.direccion })) : null,
+      S.cfg.textoHorario ? h('p', { class: 'meta' }, U.icon('clock'), h('span', { text: S.cfg.textoHorario })) : null,
       h('p', { class: 'footer__small' }, 'Precios en pesos mexicanos (MXN). Imágenes ilustrativas.'),
       h('div', { class: 'footer__row' },
-        h('button', { class: 'link-btn link-btn--quiet', type: 'button', onClick: function () { MD.ownerUI.open(); }, text: '🔒 Acceso dueño' }),
+        h('button', { class: 'link-btn link-btn--quiet', type: 'button', onClick: function () { MD.ownerUI.open(); }, text: 'Acceso dueño' }),
         h('span', { class: 'footer__brand', text: 'Menú digital por Vldz Estudio' })
       )
     ));
@@ -154,7 +154,7 @@
     if (!refs.status) return;
     const st = S.openStatus();
     refs.status.className = 'status ' + (st.open ? 'status--open' : 'status--closed');
-    refs.status.textContent = '';
+    U.clear(refs.status);
     refs.status.appendChild(h('span', { class: 'status__dot', 'aria-hidden': 'true' }));
     refs.status.appendChild(document.createTextNode(st.text));
   };
@@ -174,7 +174,7 @@
       });
     };
     refs.chips.appendChild(mk('Todo', ''));
-    order.forEach(function (t) { refs.chips.appendChild(mk((TAG_ICONS[U.norm(t)] ? TAG_ICONS[U.norm(t)] + ' ' : '') + t, t)); });
+    order.forEach(function (t) { refs.chips.appendChild(mk(t, t)); });
   };
 
   function visibleProducts() {
@@ -188,23 +188,33 @@
     });
   }
 
+  function priceLabel(p) {
+    const pi = S.priceInfo(p);
+    return (pi.desde ? 'Desde ' : '') + U.money(pi.min);
+  }
+
   function renderFeatured() {
     if (!refs.featured) return;
     U.clear(refs.featured);
     const list = S.menu.productos.filter(function (p) { return p.destacado && U.safeUrl(p.img); });
     refs.featured.hidden = !list.length || !!ui.query || !!ui.tag;
     if (refs.featured.hidden) return;
-    refs.featured.appendChild(h('h2', { class: 'featured__title container', id: 'featured-h', text: '🏁 Los favoritos de la casa' }));
-    refs.featured.appendChild(h('div', { class: 'featured__track' }, list.map(function (p) {
-      const pi = S.priceInfo(p);
-      return h('button', { class: 'fcard' + (p.agotado ? ' fcard--sold' : ''), type: 'button', 'aria-label': p.nombre + ', ' + U.money(pi.min) + (p.agotado ? ', agotado' : ''), onClick: function () { M.openProduct(p.id); } },
-        M.media(p, 'fcard__media'),
-        h('span', { class: 'fcard__body' },
-          h('span', { class: 'fcard__name', text: p.nombre }),
-          h('span', { class: 'fcard__price', text: p.agotado ? 'Agotado hoy' : (pi.desde ? 'Desde ' : '') + U.money(pi.min) })
-        )
-      );
-    })));
+    refs.featured.appendChild(h('div', { class: 'section-head container' },
+      h('h2', { class: 'section-head__title', id: 'featured-h', text: 'Los favoritos de la casa' }),
+      h('span', { class: 'section-head__count', text: list.length + ' platillos' })
+    ));
+    const track = h('div', { class: 'featured__track' }, list.map(function (p) {
+      const fc = h('button', { class: 'fcard' + (p.agotado ? ' fcard--sold' : ''), type: 'button', 'aria-label': p.nombre + ', ' + priceLabel(p) + (p.agotado ? ', agotado' : ''), onClick: function () { M.openProduct(p.id); } });
+      const media = M.media(p, 'fcard__media', function () { fc.remove(); });
+      fc.appendChild(media);
+      if (p.agotado) fc.appendChild(h('span', { class: 'badge-sold', text: 'Agotado hoy' }));
+      fc.appendChild(h('span', { class: 'fcard__body' },
+        h('span', { class: 'fcard__name', text: p.nombre }),
+        h('span', { class: 'fcard__price num', text: priceLabel(p) })
+      ));
+      return fc;
+    }));
+    refs.featured.appendChild(track);
   }
 
   M.renderSections = function () {
@@ -213,31 +223,41 @@
     U.clear(refs.sections);
     U.clear(refs.cattrack);
     let shown = 0;
+    const cards = [];
     S.menu.categorias.forEach(function (c) {
       const list = prods.filter(function (p) { return p.cat === c.id; });
       if (!list.length) return;
       shown++;
+      const avail = list.filter(function (p) { return !p.agotado; }).length;
+      const listCards = list.map(card);
+      Array.prototype.push.apply(cards, listCards);
       const sec = h('section', { class: 'cat', id: 'cat-' + c.id, 'aria-labelledby': 'cat-h-' + c.id, dataset: { cat: c.id } },
-        h('h2', { class: 'cat__title', id: 'cat-h-' + c.id }, (c.icono ? c.icono + ' ' : '') + c.nombre),
-        h('div', { class: 'grid' }, list.map(card))
+        h('div', { class: 'section-head' },
+          h('h2', { class: 'section-head__title cat__title', id: 'cat-h-' + c.id, text: c.nombre }),
+          h('span', { class: 'section-head__count', text: avail === list.length ? list.length + (list.length === 1 ? ' platillo' : ' platillos') : avail + ' de ' + list.length + ' disponibles' })
+        ),
+        h('div', { class: 'grid' }, listCards)
       );
       refs.sections.appendChild(sec);
-      const tab = h('button', { class: 'cattab', type: 'button', dataset: { cat: c.id }, onClick: function () {
-        sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      const tab = h('button', { class: 'cattab', type: 'button', dataset: { cat: c.id }, text: c.nombre, onClick: function () {
+        const top = sec.getBoundingClientRect().top + window.scrollY - (refs.catbar.offsetHeight || 52) - 6;
+        window.scrollTo({ top: top, behavior: reduceMotion ? 'auto' : 'smooth' });
+        refs._active = c.id;
         setActiveTab(c.id);
-      } }, (c.icono ? c.icono + ' ' : '') + c.nombre);
+      } });
       refs.cattrack.appendChild(tab);
     });
     refs.catbar.hidden = shown === 0;
     if (!shown) {
       refs.sections.appendChild(h('div', { class: 'empty' },
-        h('div', { class: 'empty__emoji', 'aria-hidden': 'true', text: '🔎' }),
+        h('span', { class: 'empty__icon' }, U.icon('search')),
         h('p', { text: ui.query ? 'No encontramos platillos con «' + ui.query.trim() + '».' : 'No hay platillos con este filtro.' }),
         h('button', { class: 'btn btn--ghost', type: 'button', text: 'Ver todo el menú', onClick: function () {
           ui.query = ''; ui.tag = ''; refs.search.value = ''; M.renderChips(); M.renderSections();
         } })
       ));
     }
+    reveal(cards);
     spy();
   };
 
@@ -251,7 +271,7 @@
     });
     if (active) {
       const bar = refs.catbar, left = active.offsetLeft - (bar.clientWidth - active.offsetWidth) / 2;
-      bar.scrollTo({ left: left, behavior: 'smooth' });
+      bar.scrollTo({ left: left, behavior: reduceMotion ? 'auto' : 'smooth' });
     }
   }
 
@@ -259,38 +279,52 @@
     if (!refs.sections) return;
     const secs = refs.sections.querySelectorAll('.cat');
     if (!secs.length) return;
-    const barH = refs.catbar.offsetHeight || 48;
+    const barH = refs.catbar.offsetHeight || 52;
     let current = secs[0].dataset.cat;
-    secs.forEach(function (s) { if (s.getBoundingClientRect().top <= barH + 24) current = s.dataset.cat; });
+    secs.forEach(function (s) { if (s.getBoundingClientRect().top <= barH + 40) current = s.dataset.cat; });
     if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4) current = secs[secs.length - 1].dataset.cat;
+    refs.catbar.classList.toggle('catbar--stuck', refs.catbar.getBoundingClientRect().top <= 0);
     if (refs._active !== current) { refs._active = current; setActiveTab(current); }
   }
 
   /* ------------------------------------------------------------------ */
-  /* Tarjeta de producto                                                 */
+  /* Tarjeta inteligente: con foto real o editorial de solo texto         */
   /* ------------------------------------------------------------------ */
+  function quickAdd(p, btn) {
+    U.press(btn);
+    if (S.needsOptions(p)) { M.openProduct(p.id); return; }
+    if (S.addToCart(p.id, {}, '', 1)) U.toast('Agregado a tu orden');
+  }
+
   function card(p) {
     const sold = p.agotado;
     const pi = S.priceInfo(p);
-    const hasImg = !!U.safeUrl(p.img);
-    const main = h('button', { class: 'card__main', type: 'button', 'aria-label': p.nombre + ', ' + (pi.desde ? 'desde ' : '') + U.money(pi.min) + (sold ? ', agotado' : ''), onClick: function () { M.openProduct(p.id); } },
+    const el = h('article', { class: 'card' + (sold ? ' card--sold' : '') });
+    const open = function () { M.openProduct(p.id); };
+    const media = M.media(p, 'card__thumb', function () { el.classList.remove('card--photo'); el.classList.add('card--text'); });
+    el.classList.add(media ? 'card--photo' : 'card--text');
+    const main = h('button', { class: 'card__main', type: 'button', 'aria-label': p.nombre + ', ' + priceLabel(p) + (sold ? ', agotado' : ''), onClick: open },
       h('span', { class: 'card__text' },
         h('span', { class: 'card__name', text: p.nombre }),
         p.desc ? h('span', { class: 'card__desc', text: p.desc }) : null,
-        p.etiquetas.length ? h('span', { class: 'card__tags' }, p.etiquetas.map(M.tagBadge)) : null,
-        pi.variants.length > 1 ? h('span', { class: 'card__sizes' }, pi.variants.map(function (v) {
-          return h('span', { class: 'size' }, h('span', { class: 'size__n', text: v.nombre }), h('strong', { text: U.money(v.precio) }));
-        })) : h('span', { class: 'card__price' }, (pi.desde ? 'Desde ' : '') + U.money(pi.min))
+        p.etiquetas.length ? h('span', { class: 'card__tags' }, p.etiquetas.map(M.tagBadge)) : null
       ),
-      M.media(p, 'card__media')
+      media
     );
-    const el = h('article', { class: 'card' + (sold ? ' card--sold' : '') + (hasImg ? ' card--photo' : ' card--nophoto') }, main);
-    if (sold) el.appendChild(h('span', { class: 'card__soldout', text: 'Agotado hoy' }));
-    else el.appendChild(h('button', { class: 'card__add', type: 'button', 'aria-label': 'Agregar ' + p.nombre, text: '+', onClick: function (e) {
-      e.stopPropagation();
-      if (S.needsOptions(p)) { M.openProduct(p.id); return; }
-      if (S.addToCart(p.id, {}, '', 1)) U.toast('Agregado: ' + p.nombre);
-    } }));
+    const price = pi.variants.length > 1
+      ? h('span', { class: 'card__sizes' }, pi.variants.map(function (v) {
+          return h('span', { class: 'size' }, h('span', { class: 'size__n', text: shortSize(v.nombre) }), h('span', { class: 'size__p num', text: U.money(v.precio) }));
+        }))
+      : h('span', { class: 'card__price num', text: priceLabel(p) });
+    const foot = h('div', { class: 'card__foot', onClick: function (e) { if (e.target === foot || foot.firstChild.contains(e.target)) open(); } }, price);
+    if (sold) foot.appendChild(h('span', { class: 'badge-sold', text: 'Agotado hoy' }));
+    else {
+      const add = h('button', { class: 'card__add', type: 'button', 'aria-label': 'Agregar ' + p.nombre }, U.icon('plus'));
+      add.addEventListener('click', function (e) { e.stopPropagation(); quickAdd(p, add); });
+      foot.appendChild(add);
+    }
+    el.appendChild(main);
+    el.appendChild(foot);
     return el;
   }
 
@@ -308,7 +342,7 @@
     let qty = existing ? existing.qty : 1;
     let sheet;
 
-    const addBtn = h('button', { class: 'btn btn--primary btn--block', type: 'button' });
+    const addBtn = h('button', { class: 'btn btn--primary btn--block num', type: 'button' });
     const qtyVal = h('output', { class: 'qty__val', 'aria-live': 'polite', text: String(qty) });
     const errBox = h('p', { class: 'form-error', role: 'alert', hidden: true });
     const notes = h('textarea', { class: 'input', rows: 2, maxlength: 200, placeholder: prod.cat === 'bebidas' ? 'Ej. sabor que prefieres…' : 'Ej. sin cebolla, salsa aparte, mitad BBQ y mitad Buffalo…', 'aria-label': 'Instrucciones especiales' });
@@ -339,6 +373,7 @@
             input.checked = false; // permite deseleccionar un radio opcional
           }
           err.hidden = true;
+          errBox.hidden = true;
           inputs.forEach(function (i) { i.dataset.was = i.checked ? '1' : '0'; });
           sel[g.id] = inputs.filter(function (i) { return i.checked; }).map(function (i) { return i.value; });
           refreshBtn();
@@ -346,8 +381,8 @@
         return h('label', { class: 'opt__item' },
           input,
           h('span', { class: 'opt__name', text: it.nombre }),
-          isVar ? h('span', { class: 'opt__price opt__price--abs', text: U.money(it.precio) }) :
-            it.precio ? h('span', { class: 'opt__price', text: '+' + U.money(it.precio) }) : null
+          isVar ? h('span', { class: 'opt__price opt__price--abs num', text: U.money(it.precio) }) :
+            it.precio ? h('span', { class: 'opt__price num', text: '+' + U.money(it.precio) }) : null
         );
       }));
       return h('fieldset', { class: 'opt', dataset: { group: g.id } },
@@ -369,19 +404,20 @@
       if (existing) ok = S.replaceCartLine(existing.key, prod.id, sel, notes.value, qty);
       else ok = S.addToCart(prod.id, sel, notes.value, qty);
       if (!ok) { U.toast('No se pudo agregar este producto.', 'error'); return; }
+      U.press(addBtn);
       sheet.close();
-      U.toast(existing ? 'Pedido actualizado' : 'Agregado: ' + prod.nombre);
+      U.toast(existing ? 'Orden actualizada' : 'Agregado a tu orden');
     });
 
-    const dec = h('button', { class: 'qty__btn', type: 'button', 'aria-label': 'Quitar uno', text: '−', onClick: function () { qty = Math.max(1, qty - 1); refreshBtn(); } });
-    const inc = h('button', { class: 'qty__btn', type: 'button', 'aria-label': 'Agregar uno', text: '+', onClick: function () { qty = Math.min(99, qty + 1); refreshBtn(); } });
+    const dec = h('button', { class: 'qty__btn', type: 'button', 'aria-label': 'Quitar uno', onClick: function () { qty = Math.max(1, qty - 1); U.press(dec); refreshBtn(); } }, U.icon('minus'));
+    const inc = h('button', { class: 'qty__btn', type: 'button', 'aria-label': 'Agregar uno', onClick: function () { qty = Math.min(99, qty + 1); U.press(inc); refreshBtn(); } }, U.icon('plus'));
 
     const content = h('div', { class: 'pform' },
       M.media(prod, 'pform__media'),
       h('div', { class: 'pform__info' },
         prod.etiquetas.length ? h('div', { class: 'card__tags' }, prod.etiquetas.map(M.tagBadge)) : null,
         prod.desc ? h('p', { class: 'pform__desc', text: prod.desc }) : null,
-        (function () { const pi = S.priceInfo(prod); return h('p', { class: 'pform__base' }, pi.desde ? 'Desde: ' : 'Precio: ', h('strong', { text: U.money(pi.min) })); })(),
+        (function () { const pi = S.priceInfo(prod); return h('p', { class: 'pform__base num' }, pi.desde ? 'Desde ' : '', h('strong', { text: U.money(pi.min) })); })(),
         prod.agotado ? h('p', { class: 'notice', text: 'Este platillo está agotado por hoy.' }) : null
       ),
       groups,
@@ -398,30 +434,31 @@
   };
 
   /* ------------------------------------------------------------------ */
-  /* Información: horarios, pagos, envío                                  */
+  /* Información: horarios, pagos, entrega                                */
   /* ------------------------------------------------------------------ */
   M.openInfo = function () {
     const c = S.cfg, n = c.negocio, st = S.openStatus();
     const rows = S.scheduleRows().map(function (r) {
-      return h('tr', { class: r.today ? 'is-today' : '' }, h('th', { scope: 'row', text: r.name }), h('td', { text: r.text }));
+      return h('tr', { class: r.today ? 'is-today' : '' }, h('th', { scope: 'row', text: r.name }), h('td', { class: 'num', text: r.text }));
     });
     const pay = [];
-    if (c.pagos.efectivo && c.pagos.efectivo.activo) pay.push('💵 ' + (c.pagos.efectivo.nombre || 'Efectivo'));
-    if (c.pagos.transferencia && c.pagos.transferencia.activo) pay.push('🏦 ' + (c.pagos.transferencia.nombre || 'Transferencia') + (c.pagos.transferencia.clabe ? '' : ' (datos por WhatsApp)'));
-    if (c.pagos.tarjeta && c.pagos.tarjeta.activo) pay.push('💳 ' + (c.pagos.tarjeta.nombre || 'Tarjeta'));
+    if (c.pagos.efectivo && c.pagos.efectivo.activo) pay.push(c.pagos.efectivo.nombre || 'Efectivo');
+    if (c.pagos.transferencia && c.pagos.transferencia.activo) pay.push((c.pagos.transferencia.nombre || 'Transferencia') + (c.pagos.transferencia.clabe ? '' : ' (datos por WhatsApp)'));
+    if (c.pagos.tarjeta && c.pagos.tarjeta.activo) pay.push(c.pagos.tarjeta.nombre || 'Tarjeta');
+    const hasDom = c.modalidades.some(function (m) { return m.id === 'domicilio'; });
     const content = h('div', { class: 'info' },
       h('p', { class: 'status ' + (st.open ? 'status--open' : 'status--closed') }, h('span', { class: 'status__dot', 'aria-hidden': 'true' }), st.text),
-      n.descripcion ? h('p', { text: n.descripcion }) : null,
-      h('h3', { text: '🕒 Horarios' }),
+      n.descripcion ? h('p', { class: 'muted', text: n.descripcion }) : null,
+      h('h3', { class: 'info__h', text: 'Horario' }),
       h('table', { class: 'schedule' }, h('tbody', null, rows)),
-      h('h3', { text: '💳 Formas de pago' }),
+      h('h3', { class: 'info__h', text: 'Formas de pago' }),
       h('ul', { class: 'plain-list' }, pay.map(function (p) { return h('li', { text: p }); })),
       c.pagos.tarjeta && c.pagos.tarjeta.activo && c.pagos.tarjeta.nota ? h('p', { class: 'muted', text: c.pagos.tarjeta.nota }) : null,
-      h('h3', { text: '🛎️ Formas de entrega' }),
-      h('ul', { class: 'plain-list' }, c.modalidades.map(function (m) { return h('li', { text: (m.id === 'mesa' ? '🍽️ ' : m.id === 'domicilio' ? '🛵 ' : '🛍️ ') + m.nombre }); })),
-      c.modalidades.some(function (m) { return m.id === 'domicilio'; }) && !c.zonasEnvio.length ? h('p', { class: 'muted', text: 'El costo de envío a domicilio se confirma por WhatsApp según tu ubicación.' }) : null,
-      c.modalidades.some(function (m) { return m.id === 'domicilio'; }) && c.zonasEnvio.length ? [
-        h('h3', { text: '🛵 Envío a domicilio' }),
+      h('h3', { class: 'info__h', text: 'Formas de entrega' }),
+      h('ul', { class: 'plain-list' }, c.modalidades.map(function (m) { return h('li', { text: m.nombre }); })),
+      hasDom && !c.zonasEnvio.length ? h('p', { class: 'muted', text: 'El costo de envío a domicilio se confirma por WhatsApp según tu ubicación.' }) : null,
+      hasDom && c.zonasEnvio.length ? [
+        h('h3', { class: 'info__h', text: 'Envío a domicilio' }),
         h('ul', { class: 'plain-list' }, c.zonasEnvio.map(function (z) {
           const extra = [];
           if (U.num(z.minimo) > 0) extra.push('mínimo ' + U.money(z.minimo));
@@ -429,7 +466,7 @@
           return h('li', { text: z.nombre + ' — ' + U.money(z.costo) + (extra.length ? ' (' + extra.join(', ') + ')' : '') });
         }))
       ] : null,
-      n.direccion ? h('p', null, '📍 ', h('a', { href: mapsUrl(n), target: '_blank', rel: 'noopener noreferrer', text: n.direccion })) : null,
+      n.direccion ? h('p', { class: 'meta' }, U.icon('pin'), h('a', { href: mapsUrl(n), target: '_blank', rel: 'noopener noreferrer', text: n.direccion })) : null,
       (U.safeUrl(n.instagram) || U.safeUrl(n.facebook)) ? h('p', null,
         U.safeUrl(n.instagram) ? h('a', { href: n.instagram, target: '_blank', rel: 'noopener noreferrer', text: 'Instagram' }) : null,
         U.safeUrl(n.instagram) && U.safeUrl(n.facebook) ? ' · ' : null,

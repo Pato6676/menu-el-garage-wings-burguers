@@ -5,17 +5,19 @@
   const U = MD.util, S = MD.store, h = U.h;
   const C = (MD.cartUI = {});
 
-  let bar, barText, cartSheet = null, refreshFn = null;
+  let bar, barText, barCount, barTotal, lastCount = 0, cartSheet = null, refreshFn = null;
 
   /* ------------------------------------------------------------------ */
   /* Barra flotante                                                      */
   /* ------------------------------------------------------------------ */
   C.mountBar = function () {
-    barText = h('span', { class: 'cartbar__text' });
+    barCount = h('span', { class: 'cartbar__count num' });
+    barText = h('span', { class: 'cartbar__text', text: 'Ver mi orden' });
+    barTotal = h('span', { class: 'cartbar__total num' });
     bar = h('button', { class: 'cartbar', type: 'button', hidden: true, onClick: C.open },
-      h('span', { class: 'cartbar__icon', 'aria-hidden': 'true', text: '🛒' }),
+      h('span', { class: 'cartbar__icon' }, U.icon('bag'), barCount),
       barText,
-      h('span', { class: 'cartbar__cta', text: 'Ver pedido ›' })
+      barTotal
     );
     document.body.appendChild(bar);
     S.onCart(updateBar);
@@ -25,9 +27,18 @@
 
   function updateBar() {
     const n = S.cartCount();
+    const wasHidden = bar.hidden;
     bar.hidden = n === 0;
     document.body.classList.toggle('has-cartbar', n > 0);
-    barText.textContent = n + (n === 1 ? ' producto' : ' productos') + ' · ' + U.money(S.subtotal());
+    barCount.textContent = String(n);
+    barText.textContent = 'Ver mi orden';
+    bar.setAttribute('aria-label', 'Ver mi orden: ' + n + (n === 1 ? ' producto' : ' productos') + ', ' + U.money(S.subtotal()));
+    barTotal.textContent = U.money(S.subtotal());
+    if (n > 0 && wasHidden) { bar.classList.remove('cartbar--in'); void bar.offsetWidth; bar.classList.add('cartbar--in'); }
+    if (n > lastCount && !wasHidden && barCount.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      barCount.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.35)' }, { transform: 'scale(0.92)' }, { transform: 'scale(1)' }], { duration: 480, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+    }
+    lastCount = n;
   }
 
   /* ------------------------------------------------------------------ */
@@ -42,7 +53,7 @@
     // ---- contenedores ----
     el.items = h('div', { class: 'cart__items' });
     el.empty = h('div', { class: 'empty' },
-      h('div', { class: 'empty__emoji', 'aria-hidden': 'true', text: '🛒' }),
+      h('span', { class: 'empty__icon' }, U.icon('bag')),
       h('p', { text: 'Tu pedido está vacío. Agrega algo delicioso del menú.' }),
       h('button', { class: 'btn btn--primary', type: 'button', text: 'Ver el menú', onClick: function () { cartSheet.close(); } })
     );
@@ -57,7 +68,7 @@
       const input = h('input', { type: 'radio', name: 'modo', value: m.id });
       input.checked = co.modo === m.id;
       input.addEventListener('change', function () { co.modo = m.id; onModeChange(); });
-      el.modes.appendChild(h('label', { class: 'choice' }, input, h('span', { class: 'choice__label', text: modeIcon(m.id) + ' ' + m.nombre })));
+      el.modes.appendChild(h('label', { class: 'choice' }, input, h('span', { class: 'choice__label', text: m.nombre })));
     });
 
     // ---- campos ----
@@ -74,7 +85,7 @@
 
     el.mesaBox = h('div', { class: 'cart__block' }, field('Mesa', el.mesa.wrap));
     el.domBox = h('div', { class: 'cart__block' },
-      cfg.zonasEnvio.length ? field('Zona de entrega *', el.zona) : h('p', { class: 'notice notice--info', text: '🛵 El costo de envío depende de tu ubicación: te lo confirmamos por WhatsApp al recibir tu pedido.' }),
+      cfg.zonasEnvio.length ? field('Zona de entrega *', el.zona) : h('p', { class: 'notice notice--info', text: 'El costo de envío depende de tu ubicación: te lo confirmamos por WhatsApp al recibir tu pedido.' }),
       el.calle.wrap, el.refs.wrap
     );
     el.nombreErr = null;
@@ -100,7 +111,7 @@
     el.summary = h('dl', { class: 'summary' });
     el.notice = h('p', { class: 'notice', hidden: true });
     el.error = h('p', { class: 'form-error', role: 'alert', hidden: true });
-    el.send = h('button', { class: 'btn btn--wa btn--block', type: 'button', onClick: send }, h('span', { 'aria-hidden': 'true', text: '💬 ' }), 'Enviar pedido por WhatsApp');
+    el.send = h('button', { class: 'btn btn--wa btn--block', type: 'button', onClick: send }, 'Enviar pedido por WhatsApp');
     el.clear = h('button', { class: 'link-btn link-btn--danger', type: 'button', text: 'Vaciar pedido', onClick: function () {
       U.confirmDialog('¿Quieres vaciar todo tu pedido?', 'Vaciar', function () { S.clearCart(); });
     } });
@@ -130,7 +141,6 @@
     function field(label, control) {
       return h('label', { class: 'field' }, h('span', { class: 'field__label', text: label }), control);
     }
-    function modeIcon(id) { return id === 'mesa' ? '🍽️' : id === 'domicilio' ? '🛵' : '🛍️'; }
 
     // ---- lógica ----
     function renderItems() {
@@ -149,18 +159,18 @@
             li.groups.map(function (g) {
               return h('div', { class: 'line__opt', text: g.titulo + ': ' + g.items.map(function (x) { return x.nombre + (x.precio ? ' (+' + U.money(x.precio) + ')' : ''); }).join(', ') });
             }),
-            it.notes ? h('div', { class: 'line__opt line__opt--note', text: '📝 ' + it.notes }) : null,
+            it.notes ? h('div', { class: 'line__opt line__opt--note', text: 'Nota: ' + it.notes }) : null,
             h('div', { class: 'line__actions' },
               h('button', { class: 'link-btn', type: 'button', text: 'Editar', onClick: function () { MD.menuUI.openProduct(it.id, { editKey: it.key }); } }),
               h('button', { class: 'link-btn link-btn--danger', type: 'button', text: 'Quitar', onClick: function () { S.removeLine(it.key); } })
             )
           ),
           h('div', { class: 'line__side' },
-            h('div', { class: 'line__total', text: U.money(li.total) }),
+            h('div', { class: 'line__total num', text: U.money(li.total) }),
             h('div', { class: 'qty qty--sm', role: 'group', 'aria-label': 'Cantidad de ' + li.prod.nombre },
-              h('button', { class: 'qty__btn', type: 'button', 'aria-label': 'Quitar uno', text: '−', onClick: function () { S.setQty(it.key, it.qty - 1); } }),
-              h('output', { class: 'qty__val', text: String(it.qty) }),
-              h('button', { class: 'qty__btn', type: 'button', 'aria-label': 'Agregar uno', text: '+', onClick: function () { S.setQty(it.key, it.qty + 1); } })
+              h('button', { class: 'qty__btn', type: 'button', 'aria-label': 'Quitar uno', onClick: function () { S.setQty(it.key, it.qty - 1); } }, U.icon('minus')),
+              h('output', { class: 'qty__val num', text: String(it.qty) }),
+              h('button', { class: 'qty__btn', type: 'button', 'aria-label': 'Agregar uno', onClick: function () { S.setQty(it.key, it.qty + 1); } }, U.icon('plus'))
             )
           )
         ));
@@ -175,7 +185,7 @@
         const input = h('input', { type: 'radio', name: 'pago', value: p.id });
         input.checked = co.pago === p.id;
         input.addEventListener('change', function () { co.pago = p.id; S.saveCheckout(); renderPayDetail(); renderSummary(); });
-        el.pays.appendChild(h('label', { class: 'choice' }, input, h('span', { class: 'choice__label', text: (p.id === 'efectivo' ? '💵 ' : p.id === 'tarjeta' ? '💳 ' : '🏦 ') + p.nombre })));
+        el.pays.appendChild(h('label', { class: 'choice' }, input, h('span', { class: 'choice__label', text: p.nombre })));
       });
       renderPayDetail();
     }
@@ -281,7 +291,7 @@
 
     function afterSend(text, url) {
       const content = h('div', { class: 'confirm' },
-        h('p', { class: 'confirm__big', text: '✅ Abrimos WhatsApp con tu pedido listo.' }),
+        h('p', { class: 'confirm__big', text: 'Abrimos WhatsApp con tu pedido listo.' }),
         h('p', { text: 'Solo presiona «Enviar» en el chat para que llegue al negocio. Si no se abrió WhatsApp, usa uno de estos botones:' }),
         h('div', { class: 'row-actions row-actions--wrap' },
           h('a', { class: 'btn btn--wa', href: url, target: '_blank', rel: 'noopener noreferrer', text: 'Abrir WhatsApp de nuevo' }),

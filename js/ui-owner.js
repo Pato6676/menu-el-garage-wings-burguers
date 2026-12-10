@@ -62,9 +62,9 @@
   /* ------------------------------------------------------------------ */
   function openPanel() {
     const tabs = [
-      { id: 'menu', label: '🍽️ Menú', render: renderMenuTab },
-      { id: 'qr', label: '📱 Código QR', render: renderQrTab },
-      { id: 'datos', label: '📤 Enviar cambios', render: renderDataTab }
+      { id: 'menu', label: 'Menú', render: renderMenuTab },
+      { id: 'qr', label: 'Código QR', render: renderQrTab },
+      { id: 'datos', label: 'Enviar cambios', render: renderDataTab }
     ];
     const tabBar = h('div', { class: 'tabs', role: 'tablist' });
     const view = h('div', { class: 'owner__view', role: 'tabpanel' });
@@ -87,7 +87,7 @@
     });
 
     const content = h('div', { class: 'owner' },
-      h('p', { class: 'owner__note' }, '🔒 Sesión de dueño activa. Lo que cambies aquí se guarda en ', h('strong', { text: 'este dispositivo' }), '. Para que lo vean todos tus clientes, ve a «Enviar cambios» y mándalo a Vldz Estudio.'),
+      h('p', { class: 'owner__note' }, 'Sesión de dueño activa. Lo que cambies aquí se guarda en ', h('strong', { text: 'este dispositivo' }), '. Para que lo vean todos tus clientes, ve a «Enviar cambios» y mándalo a Vldz Estudio.'),
       tabBar, view
     );
     panel = U.openSheet({
@@ -121,7 +121,7 @@
     S.menu.categorias.forEach(function (c) {
       const prods = S.menu.productos.filter(function (p) { return p.cat === c.id; });
       view.appendChild(h('div', { class: 'owner__cat' },
-        h('h3', { text: (c.icono ? c.icono + ' ' : '') + c.nombre }),
+        h('h3', { text: c.nombre }),
         !prods.length ? h('button', { class: 'link-btn link-btn--danger', type: 'button', text: 'Eliminar categoría vacía', onClick: function () {
           U.confirmDialog('¿Eliminar la categoría «' + c.nombre + '»?', 'Eliminar', function () {
             S.menu.categorias = S.menu.categorias.filter(function (x) { return x.id !== c.id; });
@@ -153,7 +153,7 @@
     function paint() {
       sw.setAttribute('aria-checked', p.agotado ? 'false' : 'true');
       sw.setAttribute('aria-label', (p.agotado ? 'Agotado hoy: ' : 'Disponible: ') + p.nombre);
-      sw.textContent = p.agotado ? '⛔ Agotado hoy' : '✅ Disponible';
+      sw.textContent = p.agotado ? 'Agotado hoy' : 'Disponible';
       sw.classList.toggle('switch--off', p.agotado);
       row.classList.toggle('orow--sold', p.agotado);
     }
@@ -172,12 +172,10 @@
 
   function openCategoryForm(view) {
     const name = h('input', { class: 'input', type: 'text', maxlength: 40, placeholder: 'Ej. Ensaladas', 'aria-label': 'Nombre de la categoría' });
-    const icon = h('input', { class: 'input', type: 'text', maxlength: 4, placeholder: '🥗', 'aria-label': 'Emoji' });
     const err = h('p', { class: 'form-error', hidden: true });
     let sheet;
     sheet = U.openSheet({ title: 'Nueva categoría', className: 'sheet--small', content: h('div', { class: 'confirm' },
       h('label', { class: 'field' }, h('span', { class: 'field__label', text: 'Nombre' }), name),
-      h('label', { class: 'field' }, h('span', { class: 'field__label', text: 'Emoji (opcional)' }), icon),
       err,
       h('div', { class: 'row-actions' },
         h('button', { class: 'btn btn--ghost', type: 'button', text: 'Cancelar', onClick: function () { sheet.close(); } }),
@@ -186,7 +184,7 @@
           if (!n) { err.textContent = 'Escribe un nombre.'; err.hidden = false; return; }
           let id = U.slug(n);
           while (S.menu.categorias.some(function (c) { return c.id === id; })) id += '-2';
-          S.menu.categorias.push({ id: id, nombre: n.slice(0, 60), icono: icon.value.trim().slice(0, 8) });
+          S.menu.categorias.push({ id: id, nombre: n.slice(0, 60), icono: '' });
           persist(); sheet.close(); redrawKeepScroll(view, renderMenuTab);
         } })
       )
@@ -228,15 +226,13 @@
       desc: h('textarea', { class: 'input', rows: 3, maxlength: 280 }),
       precio: h('input', { class: 'input', type: 'number', min: 0, step: '0.5', inputmode: 'decimal' }),
       cat: h('select', { class: 'input' }, S.menu.categorias.map(function (c) { return h('option', { value: c.id, text: c.nombre }); })),
-      emoji: h('input', { class: 'input', type: 'text', maxlength: 4, placeholder: '🌮' }),
-      img: h('input', { class: 'input', type: 'url', maxlength: 400, placeholder: 'https://… o img/platillo.jpg (opcional)' }),
+      img: h('input', { class: 'input', type: 'url', maxlength: 400, placeholder: 'img/platillo.jpg o https://…' }),
       opciones: h('textarea', { class: 'input mono', rows: 5, placeholder: 'Salsa | unica | obligatorio | Roja, Verde, Habanero:5\nExtras | multiple:2 | opcional | Queso:15, Tocino:20' })
     };
     f.nombre.value = prod ? prod.nombre : '';
     f.desc.value = prod ? prod.desc : '';
     f.precio.value = prod ? String(prod.precio) : '';
     f.cat.value = prod ? prod.cat : S.menu.categorias[0].id;
-    f.emoji.value = prod ? prod.emoji : '';
     f.img.value = prod ? prod.img : '';
     f.opciones.value = prod ? optionsToText(prod.opciones) : '';
     const tagSet = {};
@@ -261,7 +257,7 @@
         const extra = prod ? prod.etiquetas.filter(function (t) { return S.cfg.etiquetas.indexOf(t) < 0; }) : [];
         const data = {
           id: prod ? prod.id : U.slug(nombre), cat: f.cat.value, nombre: nombre, desc: f.desc.value.trim(), precio: precio,
-          emoji: f.emoji.value.trim(), img: f.img.value.trim(),
+          emoji: '', img: f.img.value.trim(),
           etiquetas: tagBoxes.map(function (l) { return l.querySelector('input'); }).filter(function (i) { return i.checked; }).map(function (i) { return i.value; }).concat(extra),
           agotado: sold.checked, destacado: prod ? !!prod.destacado : false, opciones: textToOptions(f.opciones.value)
         };
@@ -280,7 +276,7 @@
 
     const content = h('div', { class: 'pform editor' },
       lab('Nombre *', f.nombre), lab('Descripción', f.desc), lab('Precio *', f.precio), lab('Categoría', f.cat),
-      lab('Emoji (para el respaldo visual)', f.emoji), lab('Imagen (opcional)', f.img),
+      lab('Foto (ruta, opcional). Sin foto, la tarjeta se muestra en diseño de solo texto.', f.img),
       h('div', { class: 'field' }, h('span', { class: 'field__label', text: 'Etiquetas' }), h('div', { class: 'chips chips--wrap' }, tagBoxes)),
       h('label', { class: 'field field--inline' }, sold, h('span', { text: 'Marcar como agotado' })),
       lab('Opciones de personalización (una por línea)', f.opciones),
@@ -332,7 +328,7 @@
       if (!v) { warn.textContent = 'Escribe la dirección pública de tu menú.'; warn.hidden = false; qr = null; return; }
       if (!safe) { warn.textContent = 'La dirección debe empezar con https:// (o http://).'; warn.hidden = false; qr = null; return; }
       const local = /^https?:\/\/(localhost|127\.|0\.0\.0\.0|192\.168\.|10\.)/i.test(v);
-      warn.textContent = local ? '⚠️ Esta dirección solo funciona en tu red o computadora. Para imprimir, escribe la URL pública del menú (por ejemplo la de GitHub Pages).' : '';
+      warn.textContent = local ? 'Atención: esta dirección solo funciona en tu red o computadora. Para imprimir, escribe la URL pública del menú (por ejemplo la de GitHub Pages).' : '';
       warn.hidden = !local;
       try {
         qr = Q.encode(v, level.value);
@@ -354,8 +350,8 @@
       warn,
       box, info,
       h('div', { class: 'row-actions row-actions--wrap' },
-        h('button', { class: 'btn btn--primary', type: 'button', text: '⬇️ Cartel para imprimir (PNG)', onClick: need(function () { downloadPoster(qr, url.value.trim(), fname); }) }),
-        h('button', { class: 'btn btn--ghost', type: 'button', text: '🖨️ Imprimir cartel', onClick: need(function () { printPoster(qr, url.value.trim()); }) })
+        h('button', { class: 'btn btn--primary', type: 'button', text: 'Cartel para imprimir (PNG)', onClick: need(function () { downloadPoster(qr, url.value.trim(), fname); }) }),
+        h('button', { class: 'btn btn--ghost', type: 'button', text: 'Imprimir cartel', onClick: need(function () { printPoster(qr, url.value.trim()); }) })
       ),
       h('div', { class: 'row-actions row-actions--wrap' },
         h('button', { class: 'btn btn--ghost', type: 'button', text: 'Solo QR (PNG alta calidad)', onClick: need(function () {
@@ -422,7 +418,7 @@
       ctx.strokeRect(x - 30, y - 30, size + 60, size + 60);
       Q.drawOn(ctx, qr, x, y, size, { margin: 2 });
       ctx.fillStyle = '#1b1b1b'; ctx.font = '600 48px ' + font;
-      ctx.fillText('📱 Abre la cámara de tu celular', W / 2, 1640);
+      ctx.fillText('Abre la cámara de tu celular', W / 2, 1640);
       ctx.font = '400 34px ' + font; ctx.fillStyle = '#555555';
       fitText(ctx, url, W / 2, 1700, W - 160, 26);
       cv.toBlob(function (b) { U.download('cartel-qr-' + fname + '.png', b); }, 'image/png');
@@ -445,7 +441,7 @@
       h('div', { class: 'poster__cta', text: 'Escanea y pide' }),
       h('div', { class: 'poster__sub', text: 'directo por WhatsApp' }),
       h('div', { class: 'poster__qr', style: 'border-color:' + col.accent }, Q.toSvg(qr, { margin: 2 })),
-      h('div', { class: 'poster__how', text: '📱 Abre la cámara de tu celular' }),
+      h('div', { class: 'poster__how', text: 'Abre la cámara de tu celular' }),
       h('div', { class: 'poster__url', text: url })
     ));
     document.body.classList.add('printing');
@@ -471,29 +467,29 @@
     base.productos.forEach(function (p) { byId[p.id] = p; });
     S.menu.categorias.concat(base.categorias).forEach(function (c) { if (!catName[c.id]) catName[c.id] = c.nombre; });
     const baseCats = base.categorias.map(function (c) { return c.id; }), curCats = S.menu.categorias.map(function (c) { return c.id; });
-    S.menu.categorias.forEach(function (c) { if (baseCats.indexOf(c.id) < 0) out.push('➕ Categoría nueva: ' + c.nombre); });
-    base.categorias.forEach(function (c) { if (curCats.indexOf(c.id) < 0) out.push('🗑️ Categoría eliminada: ' + c.nombre); });
+    S.menu.categorias.forEach(function (c) { if (baseCats.indexOf(c.id) < 0) out.push('Categoría nueva: ' + c.nombre); });
+    base.categorias.forEach(function (c) { if (curCats.indexOf(c.id) < 0) out.push('Categoría eliminada: ' + c.nombre); });
     const seen = {};
     S.menu.productos.forEach(function (p) {
       const b = byId[p.id];
       seen[p.id] = true;
-      if (!b) { out.push('➕ Platillo nuevo: ' + p.nombre + ' (' + (catName[p.cat] || p.cat) + ') — ' + priceText(p) + (p.desc ? '. ' + p.desc : '') + (p.opciones.length ? ' · Opciones: ' + p.opciones.map(function (g) { return g.titulo + ': ' + g.items.map(function (i) { return i.nombre; }).join('/'); }).join('; ') : '')); return; }
-      if (b.agotado !== p.agotado) out.push((p.agotado ? '⛔ Agotado: ' : '✅ Disponible otra vez: ') + p.nombre);
-      if (b.precio !== p.precio && !S.priceInfo(p).variants.length) out.push('💲 Precio ' + p.nombre + ': ' + U.money(b.precio) + ' → ' + U.money(p.precio));
-      if (b.nombre !== p.nombre) out.push('✏️ Nombre: «' + b.nombre + '» → «' + p.nombre + '»');
-      if (b.desc !== p.desc) out.push('📝 Descripción de ' + p.nombre + ': ' + p.desc);
-      if (b.cat !== p.cat) out.push('📂 ' + p.nombre + ' ahora va en ' + (catName[p.cat] || p.cat));
-      if (optSig(b) !== optSig(p)) out.push('⚙️ Opciones/tamaños de ' + p.nombre + ': ' + (S.priceInfo(p).variants.length ? priceText(p) + '; ' : '') + p.opciones.filter(function (g) { return g.tipo !== 'variante'; }).map(function (g) { return g.titulo + ': ' + g.items.map(function (i) { return i.nombre + (i.precio ? ' +' + U.money(i.precio) : ''); }).join('/'); }).join('; '));
-      if (b.img !== p.img) out.push('🖼️ Imagen de ' + p.nombre + ': ' + (p.img || 'sin imagen'));
-      if (b.etiquetas.join() !== p.etiquetas.join()) out.push('🏷️ Etiquetas de ' + p.nombre + ': ' + (p.etiquetas.join(', ') || 'ninguna'));
+      if (!b) { out.push('Platillo nuevo: ' + p.nombre + ' (' + (catName[p.cat] || p.cat) + ') — ' + priceText(p) + (p.desc ? '. ' + p.desc : '') + (p.opciones.length ? ' · Opciones: ' + p.opciones.map(function (g) { return g.titulo + ': ' + g.items.map(function (i) { return i.nombre; }).join('/'); }).join('; ') : '')); return; }
+      if (b.agotado !== p.agotado) out.push((p.agotado ? 'Agotado hoy: ' : 'Disponible otra vez: ') + p.nombre);
+      if (b.precio !== p.precio && !S.priceInfo(p).variants.length) out.push('Precio ' + p.nombre + ': ' + U.money(b.precio) + ' → ' + U.money(p.precio));
+      if (b.nombre !== p.nombre) out.push('Nombre: «' + b.nombre + '» → «' + p.nombre + '»');
+      if (b.desc !== p.desc) out.push('Descripción de ' + p.nombre + ': ' + p.desc);
+      if (b.cat !== p.cat) out.push('Categoría: ' + p.nombre + ' ahora va en ' + (catName[p.cat] || p.cat));
+      if (optSig(b) !== optSig(p)) out.push('Opciones/tamaños de ' + p.nombre + ': ' + (S.priceInfo(p).variants.length ? priceText(p) + '; ' : '') + p.opciones.filter(function (g) { return g.tipo !== 'variante'; }).map(function (g) { return g.titulo + ': ' + g.items.map(function (i) { return i.nombre + (i.precio ? ' +' + U.money(i.precio) : ''); }).join('/'); }).join('; '));
+      if (b.img !== p.img) out.push('Foto de ' + p.nombre + ': ' + (p.img || 'sin imagen'));
+      if (b.etiquetas.join() !== p.etiquetas.join()) out.push('Etiquetas de ' + p.nombre + ': ' + (p.etiquetas.join(', ') || 'ninguna'));
     });
-    base.productos.forEach(function (p) { if (!seen[p.id]) out.push('🗑️ Platillo eliminado: ' + p.nombre); });
+    base.productos.forEach(function (p) { if (!seen[p.id]) out.push('Platillo eliminado: ' + p.nombre); });
     return out;
   }
   function buildUpdateMessage(changes) {
     const d = new Date(), two = function (x) { return String(x).padStart(2, '0'); };
-    return ['🛠️ *ACTUALIZACIÓN DE MENÚ*', '🏪 ' + (S.cfg.negocio.nombre || ''), '🔗 ' + (S.cfg.urlPublica || location.href),
-      '📅 ' + two(d.getDate()) + '/' + two(d.getMonth() + 1) + '/' + d.getFullYear() + ' ' + two(d.getHours()) + ':' + two(d.getMinutes()), '',
+    return ['*ACTUALIZACIÓN DE MENÚ*', 'Negocio: ' + (S.cfg.negocio.nombre || ''), 'Menú: ' + (S.cfg.urlPublica || location.href),
+      'Fecha: ' + two(d.getDate()) + '/' + two(d.getMonth() + 1) + '/' + d.getFullYear() + ' ' + two(d.getHours()) + ':' + two(d.getMinutes()), '',
       '*Cambios (' + changes.length + '):*'].concat(changes.map(function (c) { return '• ' + c; }))
       .concat(['', 'Por favor déjenlos guardados de forma permanente para todos mis clientes. ¡Gracias!']).join('\n');
   }
@@ -539,13 +535,13 @@
     const changes = diffMenu();
     view.appendChild(h('div', { class: 'data' },
       h('section', { class: 'data__sec data__sec--main' },
-        h('h3', { text: '📤 Enviar actualización a Vldz Estudio' }),
+        h('h3', { text: 'Enviar actualización a Vldz Estudio' }),
         h('p', { class: 'muted', text: 'Tus cambios (precios, agotados, platillos nuevos o eliminados) se guardan en este dispositivo. Envíanos el resumen por WhatsApp y los dejamos guardados de forma permanente para todos tus clientes.' }),
         changes.length
           ? h('ul', { class: 'changes' }, changes.slice(0, 40).map(function (c) { return h('li', { text: c }); }), changes.length > 40 ? h('li', { text: '… y ' + (changes.length - 40) + ' cambio(s) más' }) : null)
           : h('p', { class: 'notice notice--info', text: 'Aún no hay cambios respecto al menú publicado.' }),
         h('div', { class: 'row-actions row-actions--wrap' },
-          h('button', { class: 'btn btn--wa btn--block', type: 'button', text: '💬 Enviar actualización a Vldz Estudio', onClick: function () {
+          h('button', { class: 'btn btn--wa btn--block', type: 'button', text: 'Enviar actualización a Vldz Estudio', onClick: function () {
             if (!changes.length) { U.toast('No hay cambios que enviar.', 'error'); return; }
             const a = h('a', { href: vldzUrl(buildUpdateMessage(changes)), target: '_blank', rel: 'noopener noreferrer' });
             document.body.appendChild(a); a.click(); a.remove();
@@ -556,7 +552,7 @@
         )
       ),
       h('section', { class: 'data__sec' },
-        h('h3', { text: '💾 Respaldo del menú (JSON)' }),
+        h('h3', { text: 'Respaldo del menú (JSON)' }),
         h('div', { class: 'row-actions row-actions--wrap' },
           h('button', { class: 'btn btn--ghost', type: 'button', text: 'Descargar menú .json', onClick: function () { U.download('menu-' + fname + '.json', S.exportJSON(), 'application/json'); } }),
           h('label', { class: 'btn btn--ghost', for: 'import-file', tabindex: '0', text: 'Cargar archivo .json', onKeydown: function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); file.click(); } } })
@@ -566,7 +562,7 @@
         msg
       ),
       h('section', { class: 'data__sec' },
-        h('h3', { text: '♻️ Restaurar / salir' }),
+        h('h3', { text: 'Restaurar / salir' }),
         h('p', { class: 'muted', text: S.hasLocalEdits ? 'Este dispositivo tiene ediciones guardadas.' : 'Este dispositivo muestra el menú original de config-menu.js.' }),
         h('div', { class: 'row-actions row-actions--wrap' },
           h('button', { class: 'btn btn--danger', type: 'button', text: 'Volver al menú original', onClick: function () {

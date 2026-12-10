@@ -13,7 +13,7 @@
     ));
   }
 
-  /* Pantalla de servicio pausado (config-servicio.js → SERVICIO_ACTIVO = false) */
+  /* Pantalla de servicio pausado (config-servicio.js: SERVICIO_ACTIVO = false) */
   function servicioPausado(sv) {
     const root = document.getElementById('app');
     U.clear(root);
@@ -24,7 +24,7 @@
     const link = num ? 'https://wa.me/' + num + '?text=' + encodeURIComponent('Hola, vengo del menú digital de ' + ((window.CONFIG_MENU && window.CONFIG_MENU.negocio && window.CONFIG_MENU.negocio.nombre) || 'un negocio') + '.') : '';
     root.appendChild(h('main', { class: 'paused', role: 'main' },
       h('div', { class: 'paused__card' },
-        h('div', { class: 'paused__icon', 'aria-hidden': 'true', text: '⏸' }),
+        h('div', { class: 'paused__icon' }, U.icon('pause')),
         h('h1', { class: 'paused__title', text: sv.titulo || 'Menú temporalmente fuera de servicio' }),
         h('p', { class: 'paused__msg', text: sv.mensaje || 'Menú temporalmente fuera de servicio. Por favor contacta directamente al establecimiento o a administración.' })
       ),
